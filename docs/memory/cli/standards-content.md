@@ -144,14 +144,22 @@ Rollout is per-repo, like help-dump's. A tool without a `skill` subcommand is no
 
 ### Placement directories (the two-tier rule)
 
-The standard's **§ Placement directories** codifies where toolkit skills are deployed as a RULE binding every placement surface, not a snapshot folder list — two tiers:
+The standard's **§ Placement directories** codifies where toolkit skills are deployed as a rule binding every placement surface — two tiers:
 
 - **Unconditional tier** — the portable [agentskills.io](https://agentskills.io/specification) open-standard directory (`.agents/skills/`): ALWAYS deployed, guaranteed present, the canonical harness-neutral read channel.
-- **Gated tier** — brand-specific surfaces, each deployed ONLY when its brand CLI is on PATH: `.claude/skills/` gates on `claude`, `.opencode/commands/` gates on `opencode`. An absent brand CLI is a silent skip (never an error, never an empty brand tree); the gate suppresses new writes only and never deletes an existing placement.
+- **Gated tier** — brand-specific surfaces, each deployed ONLY when its brand CLI is installed/on PATH and does not already read `.agents/skills/`: e.g. `.claude/skills/` gates on `claude`, and fab-kit's repo-level `.opencode/commands/` command surface gates on `opencode` (OpenCode's own skills live under `.opencode/skills/`, and OpenCode also compat-reads `.agents/skills/` and `.claude/skills/`). An absent brand CLI is a silent skip (never an error, never an empty brand tree); the gate suppresses new writes only and never deletes an existing placement.
 
-The rule binds BOTH deployment scopes: **repo-level** (fab-kit's `fab sync` — `.agents` always, `.claude` on `claude`, `.opencode/commands` on `opencode`) and **global/machine-level** (`shll setup agent` — `~/.agents/skills/` unconditional, `~/.claude/skills/` when `claude` is on PATH). The recorded rationale: de-branded internals (Claude Code does NOT read `.agents/skills/` — verified against Claude Code's docs and a live probe — which is the only reason the gated `.claude` channel exists at all); gate fit ("if you run Claude Code, `claude` is on PATH" — a pure PATH probe, no subprocess); taxonomy purity; fab-kit's **one-target-per-skill-set invariant** (per-brand copies for CLIs that already read `.agents/skills/` produced duplicate-skill conflict warnings — a skill set deploys to exactly ONE directory a given client reads); and the retirement stepping stone (a brand client adopting the open standard retires its gated directory by removing one tier entry). The standard's § Landed design and § placed-skill-conformance passages state the same gated contract for the global pair (`~/.agents/skills/` always; `~/.claude/skills/` when `claude` is on PATH). shll's own conformance instance of the rule is [cli/setup §the placement set](/cli/setup.md#the-placement-set-two-candidate-paths-cover-four-harnesses-the-claude-write-is-gated).
+The rule binds both deployment scopes, with one deliberate discovery split to avoid a manager↔tool dependency cycle:
 
-*Introduced by*: 260908-hb0j-skill-placement-tiers-gate-claude.
+- **Repo-level** — fab-kit's `fab sync` deploys to `.agents/skills/` (always), `.claude/skills/` (gated on `claude`), and `.opencode/commands/` (fab-kit's command surface, gated on `opencode`).
+- **Global/machine-level — leaf tools (`gig skills dirs`)** — leaf tools placing user-global skills (such as `hexokit agent setup` for `/operator`) consult `gig skills dirs --json` and write `~/.agents/skills/` always plus one copy per installed CLI whose user skill directories do not include `~/.agents/skills/`.
+- **Global/machine-level — `shll setup agent` (self-contained)** — `shll setup agent` keeps its manual two-tier set (`~/.agents/skills/` always, `~/.claude/skills/` gated on `claude` on PATH) and deliberately does not call `gig skills dirs`, avoiding a circular dependency between the suite manager (`shll`) and a managed tool (`gig`).
+
+#### Keep `shll setup agent` placement manual while documenting `gig skills dirs` for leaf tools
+**Decision**: Keep `shll setup agent`'s two-tier placement hardcoded in `shll`, while recording `gig skills dirs` as the global directory-discovery path for leaf tools (`hexokit`) in `docs/site/standards/skill.md`.
+**Why**: `shll` installs and updates `gig`; shelling out to `gig` during `shll setup agent` would create a manager↔managed circular dependency. Recording both sides keeps the standard accurate across the toolkit.
+**Rejected**: Invoking `gig skills dirs --json` from `shll setup agent` (circular dependency).
+*Introduced by*: `261219-1mxa-refresh-skills-xk-alias-uninstall-hint`.
 
 ## The three producer-surface standards (`update`, `version`, `shell-init`)
 

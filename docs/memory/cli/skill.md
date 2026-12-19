@@ -64,7 +64,7 @@ Run 'shll skill <tool>' for that tool's full agent skill bundle ('shll skill <to
 
 `writeSkillBundle(ctx, stdout, stderr, name)` resolves `name` and serves the bundle:
 
-1. **Legacy alias** — before roster resolution, `if canonical, ok := legacyAliases[name]; ok && rosterHas(canonical)` rewrites `name` (so `shll skill rk` and `shll skill run-kit` → `hexokit skill`, never a literal `rk skill`/`run-kit skill`). Same `legacyAliases` map `resolveTargets` consults — skill carries no bespoke alias logic (see [cli/commands §the legacy target aliases](/cli/commands.md#the-legacy-target-aliases)).
+1. **Alias resolution** — before roster resolution, `if canonical, _, ok := resolveToolAlias(name); ok` rewrites current (`xk`) and legacy (`rk`, `run-kit`) aliases to `hexokit` (so `shll skill xk`, `shll skill rk`, and `shll skill run-kit` → `hexokit skill`). Shared with `resolveTargets` and `parseChangelogSpecs` so `skill` carries no bespoke alias logic (see [cli/commands §Current aliases and legacy target aliases](/cli/commands.md#current-aliases-and-legacy-target-aliases)).
 2. **`shll` self-token** (`name == shllTargetToken`) → `writeShllOwnBundle` (below), served in-process.
 3. **A Roster tool** (`rosterTool(name)` hit) → the byte-identical `<tool> skill` passthrough (below).
 4. **Unknown name** → `errExitCode{code: usageExitCode, msg: "shll skill: unknown tool %q (valid: %s)"}` (exit 2 — the conformance usage-error convention). The valid list is `validTargets()`, which includes `shll` and the canonical roster names. No subprocess is spawned for an unknown name.
@@ -143,9 +143,7 @@ shll's own bundle is authored canonically at **`docs/site/skill.md`** (the [stan
 - **Sync step** — `scripts/sync-standards.sh` gained a second section (`docs/site/skill.md` → `src/cmd/shll/skill/skill.md`) alongside the standards copy loop; the `//go:generate ../../../scripts/sync-standards.sh` directive is also in `skill.go`. See [cli/standards §the build-time embed mechanism](/cli/standards.md#the-build-time-embed-mechanism).
 - **Drift guard** — `TestSkillEmbedMatchesCanonical` (`skill_test.go`) checks that the embedded bytes match `docs/site/skill.md`. `TestSkillBundle_WithinLineBudget` caps the core bundle at 200 lines.
 
-The bundle's `shll setup agent` capability line describes **skills placement** (place the `shll-toolkit` skill at the two global skill paths, then delegate hexokit hooks), NEVER stanza injection — a wording correctness requirement of the current design (the rejected stanza mechanism, see [cli/setup](/cli/setup.md)).
-
-The capability list includes `shll telemetry status|enable|disable|flush`. It describes read-only status with the install ID and JSON payload preview, machine-wide controls, and the background flush that sends uses recorded today. `DO_NOT_TRACK=1` suppresses recording and sending. See [cli/telemetry](/cli/telemetry.md).
+The bundle documents the Brew-free direct GitHub Release `install`/`update`/`uninstall` architecture (`SHLL_HOME`, SHA256 verification, managed `shllai/tmux`, `--allow-major`, `--setup`, legacy Homebrew cleanup), both `setup shell` sentinel blocks (`# >>> shll path >>>` and `# >>> shll >>>`), `shll setup agent` skills placement + HexoKit hook delegation (never stanza injection), `xk` as a non-legacy alias for `hexokit`, and `shll telemetry status|enable|disable|flush` (`DO_NOT_TRACK=1`). See [cli/telemetry](/cli/telemetry.md).
 
 ## Named constants (code-quality.md — no magic strings)
 
