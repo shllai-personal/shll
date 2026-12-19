@@ -86,27 +86,28 @@ This machine has the HexoKit toolkit installed. Before driving one of its tools:
 1. ` + "`shll skill`" + ` — the installed tools, one line each
 2. ` + "`shll skill <tool>`" + ` — that tool's full agent skill bundle (when to use it,
    composition patterns, output and exit-code contracts, gotchas). A large-scope tool's
-   core bundle lists topic pages; ` + "`shll skill <tool> <topic>`" + ` serves one on demand.
+   core bundle lists topic pages; ` + "`shll skill <tool> topics`" + ` lists them and ` + "`shll skill <tool> <topic>`" + ` serves one on demand.
 
-HexoKit also has agent-proactive capabilities — visual display in a browser window (HTML, diagrams, reports, a local dev server), push notifications, and running VS Code palette commands inside the user's code editor (` + "`rk code exec`" + ` — refresh a PR list, open a diff, focus a view); see ` + "`shll skill hexokit`" + ` (and ` + "`shll skill hexokit code`" + ` for the editor bridge). The user may be viewing the session remotely through HexoKit's web dashboard, where ` + "`open`" + `/` + "`xdg-open`" + ` and localhost URLs never reach them and publishing to a hosted artifact page (e.g. claude.ai) forces them off the dashboard — ` + "`shll skill hexokit`" + ` carries the proxied-iframe recipe for both cases. When the user asks for a tutorial, tour, or onboarding of HexoKit or its web dashboard, read ` + "`shll skill hexokit tutorial`" + ` and follow it.
+HexoKit also has agent-proactive capabilities — visual display in a browser window (HTML, diagrams, reports, a local dev server), push notifications, running VS Code palette commands inside the user's code editor (` + "`xk code exec`" + ` — refresh a PR list, open a diff, focus a view; ` + "`shll skill hexokit code`" + `), and driving or screenshotting the host GUI display (` + "`shll skill hexokit gui`" + `). The user may be viewing the session remotely through HexoKit's web dashboard, where ` + "`open`" + `/` + "`xdg-open`" + ` and localhost URLs never reach them and publishing to a hosted artifact page (e.g. claude.ai) forces them off the dashboard — ` + "`shll skill hexokit`" + ` carries the proxied-iframe recipe for both cases. For specific user requests, read the matching topic page: ` + "`shll skill hexokit tutorial`" + ` (tutorial, tour, or onboarding of HexoKit or its web dashboard), ` + "`shll skill hexokit context`" + ` (save working context or hand over / pick up a note), ` + "`shll skill hexokit cron`" + ` (schedule a prompt or reminder on a cadence), and ` + "`shll skill hexokit restore`" + ` (restore killed tmux servers and agents).
 
 For toolkit-repo development, ` + "`shll standards`" + ` enumerates the binding CLI standards.
 `
 
 // agentSkillDescription builds the frontmatter description line from the Roster, one
 // `task-domain phrase (tool)` clause per tool, so both the tool names and the task
-// vocabulary act as activation triggers. A tool with LegacyNames renders every token
-// (`hexokit/rk/run-kit`) — the aliases are trigger vocabulary too. Each non-empty
-// ProactiveHint is then appended verbatim (Roster order) as an additional sentence
-// AFTER the tool clauses and BEFORE the closing two-step pointer — the extra per-tool
-// trigger vocabulary (today only hexokit carries one). Single-sourced with the Roster
-// so the description cannot drift from the managed set; the output MUST stay a single
-// line (YAML frontmatter value — asserted by TestAgentSetup_DescriptionSingleLine).
+// vocabulary act as activation triggers. A tool with Aliases or LegacyNames renders
+// every token (`hexokit/xk/rk/run-kit`) — all aliases are trigger vocabulary too.
+// Each non-empty ProactiveHint is then appended verbatim (Roster order) as an
+// additional sentence AFTER the tool clauses and BEFORE the closing two-step pointer
+// — the extra per-tool trigger vocabulary (today only hexokit carries one).
+// Single-sourced with the Roster so the description cannot drift from the managed
+// set; the output MUST stay a single line (YAML frontmatter value — asserted by
+// TestAgentSetup_DescriptionSingleLine).
 func agentSkillDescription() string {
 	clauses := make([]string, 0, len(Roster))
 	var proactive []string
 	for _, t := range Roster {
-		name := strings.Join(append([]string{t.Name}, t.LegacyNames...), "/")
+		name := strings.Join(t.probeNames(), "/")
 		clauses = append(clauses, fmt.Sprintf("%s (%s)", t.SkillHint, name))
 		if t.ProactiveHint != "" {
 			proactive = append(proactive, t.ProactiveHint)

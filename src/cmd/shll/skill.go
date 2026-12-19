@@ -185,9 +185,9 @@ func writeSkillGlossary(ctx context.Context, stdout io.Writer) error {
 //     stdout byte-identical on success; on ErrNotFound / non-zero exit write ONE
 //     stderr notice + errSilent (exit 1), suppressing the child's own raw stderr.
 func writeSkillBundle(ctx context.Context, stdout, stderr io.Writer, name string) error {
-	// Legacy aliases (rk, run-kit → hexokit) via the same map resolveTargets consults, so skill
-	// carries no bespoke alias logic (intake: name-matching reuses the shared helper).
-	if canonical, ok := legacyAliases[name]; ok && rosterHas(canonical) {
+	// Current and legacy aliases (xk, rk, run-kit → hexokit) via the shared
+	// resolveToolAlias helper, so skill carries no bespoke alias logic.
+	if canonical, _, ok := resolveToolAlias(name); ok {
 		name = canonical
 	}
 
@@ -254,9 +254,10 @@ func writeSkillBundle(ctx context.Context, stdout, stderr io.Writer, name string
 // skillReservedTopic prints the empty list (zero bytes, exit 0 — the standard binds
 // every adopting tool), and any other topic is a usage error (exit 2).
 func writeSkillTopic(ctx context.Context, stdout, stderr io.Writer, name, topic string) error {
-	// Legacy aliases (rk, run-kit → hexokit) via the same map resolveTargets consults, applied
-	// before any dispatch so a topic invocation targets the canonical binary.
-	if canonical, ok := legacyAliases[name]; ok && rosterHas(canonical) {
+	// Current and legacy aliases (xk, rk, run-kit → hexokit) via the shared
+	// resolveToolAlias helper, applied before dispatch so topics target the
+	// canonical binary.
+	if canonical, _, ok := resolveToolAlias(name); ok {
 		name = canonical
 	}
 

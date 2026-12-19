@@ -771,3 +771,38 @@ func TestSkill_Passthrough_RunKitAliasResolvesToHexokit(t *testing.T) {
 		t.Errorf("stdout = %q, want hexokit's topic page %q", stdout.String(), page)
 	}
 }
+
+func TestSkill_Passthrough_XkAliasResolvesToHexokit(t *testing.T) {
+	bundle := "# HexoKit skill\n"
+	page := "# hexokit skill: context\n"
+	f := &fakeRunner{respond: func(req proc.Request) proc.Result {
+		if req.Name == "xk" {
+			t.Errorf("xk alias must resolve to hexokit, not invoke `xk`: %+v", req)
+		}
+		if req.Name == "hexokit" && len(req.Args) == 1 && req.Args[0] == skillSubcommand {
+			return proc.Result{Stdout: []byte(bundle), ExitCode: 0}
+		}
+		if req.Name == "hexokit" && len(req.Args) == 2 && req.Args[0] == skillSubcommand && req.Args[1] == "context" {
+			return proc.Result{Stdout: []byte(page), ExitCode: 0}
+		}
+		return proc.Result{}
+	}}
+	installFakeRunner(t, f)
+
+	var stdout, stderr bytes.Buffer
+	if err := runSkill(context.Background(), &stdout, &stderr, []string{"xk"}); err != nil {
+		t.Fatalf("runSkill(xk) err = %v", err)
+	}
+	if stdout.String() != bundle || stderr.Len() != 0 {
+		t.Errorf("runSkill(xk) stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runSkill(context.Background(), &stdout, &stderr, []string{"xk", "context"}); err != nil {
+		t.Fatalf("runSkill(xk context) err = %v", err)
+	}
+	if stdout.String() != page || stderr.Len() != 0 {
+		t.Errorf("runSkill(xk context) stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+}

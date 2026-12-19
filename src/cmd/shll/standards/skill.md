@@ -113,12 +113,13 @@ The mechanism changed from the original sketch, but the budget and static-only m
 Wherever the toolkit deploys Agent Skills, placement follows a **two-tier taxonomy** — a rule, not a snapshot folder list, that every placement surface MUST conform to:
 
 - **Unconditional tier — the open-standard directory.** The portable [agentskills.io](https://agentskills.io/specification) directory (`.agents/skills/`) is ALWAYS deployed, guaranteed present, and is the canonical harness-neutral read channel.
-- **Gated tier — brand surfaces.** A brand-specific directory is deployed ONLY when its brand CLI is on PATH: `.claude/skills/` gates on `claude`, `.opencode/commands/` gates on `opencode`. An absent brand CLI is a silent skip of that surface — never an error, and never an empty brand tree created on a machine or repo that will never run that client. The gate suppresses new writes only; it never deletes an existing placement.
+- **Gated tier — brand surfaces.** A brand-specific directory is deployed ONLY when its brand CLI is installed/on PATH and does not already read `.agents/skills/`: e.g. `.claude/skills/` gates on `claude`, and fab-kit's repo-level `.opencode/commands/` command surface gates on `opencode` (OpenCode's own skills live under `.opencode/skills/`, and OpenCode also compat-reads `.agents/skills/` and `.claude/skills/`). An absent brand CLI is a silent skip of that surface — never an error, and never an empty brand tree created on a machine or repo that will never run that client. The gate suppresses new writes only; it never deletes an existing placement.
 
-The rule binds both scopes the toolkit deploys skills at:
+The rule binds both scopes the toolkit deploys skills at, with one deliberate discovery split to avoid a manager↔tool dependency cycle:
 
-- **Repo-level deployment** — fab-kit's `fab sync` deploys the kit's skill set to repo-local `.agents/skills/` (always), `.claude/skills/` (gated on `claude`), and `.opencode/commands/` (gated on `opencode`).
-- **Global/machine-level placement** — `shll setup agent` places the `shll-toolkit` bootstrap skill under `$HOME`: `~/.agents/skills/` unconditionally, `~/.claude/skills/` when the `claude` CLI is on PATH.
+- **Repo-level deployment** — fab-kit's `fab sync` deploys the kit's skill set to repo-local `.agents/skills/` (always), `.claude/skills/` (gated on `claude`), and `.opencode/commands/` (fab-kit's command surface, gated on `opencode`).
+- **Global/machine-level placement — leaf tools (`gig skills dirs`)** — leaf tools that place user-global skills (such as `hexokit agent setup` placing `/operator`) consult `gig skills dirs` (`gig skills dirs --json`) to discover every installed agent CLI's user skill directories: they write `~/.agents/skills/` unconditionally, plus one per-CLI copy wherever an installed CLI's directories do not already include `~/.agents/skills/`. Adding a new agent CLI to `gig` automatically covers it with no leaf-tool release.
+- **Global/machine-level placement — `shll setup agent` (self-contained)** — `shll setup agent` places the `shll-toolkit` bootstrap skill under `$HOME` using its own manual two-tier set: `~/.agents/skills/` unconditionally, and `~/.claude/skills/` when the `claude` CLI is on PATH. `shll` deliberately does NOT call `gig skills dirs` because `shll` installs and updates `gig` — calling `gig` from `shll setup agent` would introduce a circular dependency between the suite manager and a managed tool.
 
 Rationale:
 

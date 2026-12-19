@@ -1,0 +1,16 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-19T16:01:51Z"}
+{"args":"Refresh shll-toolkit skill triggers and xk non-legacy alias, update shll self-bundle for Brew-free installer, add agent-uninstall hint in shll uninstall, and update skill placement standard","cmd":"fab-proceed","event":"command","ts":"2026-12-19T16:01:51Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-19T16:03:35Z"}
+{"action":"exit","duration_s":104,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-19T16:03:35Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-19T16:03:55Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-19T16:04:01Z"}
+{"action":"exit","driver":"fab-fff","duration_s":321,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-19T16:09:22Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-19T16:09:22Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"0dd2d02c","rung":"pane","stage":"review","ts":"2026-12-19T16:10:25Z"}
+{"action":"end","cli":"pi","duration_s":188,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"0dd2d02c","rung":"pane","stage":"review","state":"done","ts":"2026-12-19T16:13:33Z"}
+{"action":"exit","driver":"fab-fff","duration_s":275,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-19T16:13:57Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-19T16:13:57Z"}
+{"event":"review","result":"passed","ts":"2026-12-19T16:13:57Z"}
+{"action":"exit","driver":"fab-fff","duration_s":98,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-19T16:15:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-19T16:15:35Z"}
+{"action":"exit","driver":"git-pr","duration_s":87,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-19T16:17:02Z"}

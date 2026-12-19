@@ -311,7 +311,7 @@ func TestProbeToolVersion_LegacyNameFallbackOnErrNotFound(t *testing.T) {
 	// new name), but the legacy `rk` binary IS present → the fallback finds it and
 	// returns its output. Display name stays run-kit (the caller uses tool.Name).
 	f := &fakeRunner{respond: func(req proc.Request) proc.Result {
-		if req.Name == "hexokit" && len(req.Args) == 1 && req.Args[0] == "--version" {
+		if (req.Name == "hexokit" || req.Name == "xk") && len(req.Args) == 1 && req.Args[0] == "--version" {
 			return proc.Result{Err: proc.ErrNotFound}
 		}
 		if req.Name == "rk" && len(req.Args) == 1 && req.Args[0] == "--version" {
@@ -575,21 +575,44 @@ func TestProbeToolVersion_LegacyChainReachesRunKit(t *testing.T) {
 	if got := toolVersion(context.Background(), tool); got != "v3.20.21" {
 		t.Errorf("toolVersion = %q, want v3.20.21 via the run-kit legacy name", got)
 	}
-	if got := strings.Join(probed, ","); got != "hexokit,rk,run-kit" {
-		t.Errorf("probe order = %q, want hexokit,rk,run-kit", got)
+	if got := strings.Join(probed, ","); got != "hexokit,xk,rk,run-kit" {
+		t.Errorf("probe order = %q, want hexokit,xk,rk,run-kit", got)
+	}
+}
+
+func TestProbeToolVersion_AliasXkFallbackOnErrNotFound(t *testing.T) {
+	var probed []string
+	f := &fakeRunner{respond: func(req proc.Request) proc.Result {
+		if len(req.Args) == 1 && req.Args[0] == "--version" {
+			probed = append(probed, req.Name)
+			if req.Name == "xk" {
+				return proc.Result{Stdout: []byte("hexokit version v4.0.10\n")}
+			}
+			return proc.Result{Err: proc.ErrNotFound}
+		}
+		return proc.Result{}
+	}}
+	installFakeRunner(t, f)
+
+	tool := hexokitTool(t)
+	if got := toolVersion(context.Background(), tool); got != "v4.0.10" {
+		t.Errorf("toolVersion = %q, want v4.0.10 via the xk alias", got)
+	}
+	if got := strings.Join(probed, ","); got != "hexokit,xk" {
+		t.Errorf("probe order = %q, want hexokit,xk", got)
 	}
 }
 
 func TestProbeToolVersion_LegacyChainStopsAtBrokenIntermediate(t *testing.T) {
-	// `hexokit` is missing, `rk` is present-but-broken (non-ErrNotFound): the chain
-	// stops at rk's error and never tries run-kit.
+	// `hexokit` and `xk` are missing, `rk` is present-but-broken (non-ErrNotFound):
+	// the chain stops at rk's error and never tries run-kit.
 	hexokitProbed := false
 	f := &fakeRunner{respond: func(req proc.Request) proc.Result {
 		if len(req.Args) != 1 || req.Args[0] != "--version" {
 			return proc.Result{}
 		}
 		switch req.Name {
-		case "hexokit":
+		case "hexokit", "xk":
 			return proc.Result{Err: proc.ErrNotFound}
 		case "rk":
 			return proc.Result{Err: errors.New("rk: boom")}

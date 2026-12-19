@@ -324,7 +324,7 @@ func isBrewCellarTool(home string, tool Tool) bool {
 			return false
 		}
 	}
-	for _, name := range append([]string{tool.Name}, tool.LegacyNames...) {
+	for _, name := range tool.probeNames() {
 		p := proc.Path(name)
 		if p == "" {
 			continue

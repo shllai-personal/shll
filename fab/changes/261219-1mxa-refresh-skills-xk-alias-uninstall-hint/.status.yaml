@@ -1,0 +1,58 @@
+id: 1mxa
+name: 261219-1mxa-refresh-skills-xk-alias-uninstall-hint
+created: 2026-12-19T16:01:51Z
+created_by: sahil87
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 14
+    acceptance_completed: 14
+confidence:
+    certain: 7
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 87.9
+        reversibility: 92.1
+        competence: 92.9
+        disambiguation: 90.7
+stage_metrics:
+    intake: {started_at: "2026-12-19T16:01:51Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-19T16:04:01Z", first_started_at: "2026-12-19T16:01:51Z", active_s: 104}
+    apply: {started_at: "2026-12-19T16:04:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T16:09:22Z", first_started_at: "2026-12-19T16:04:01Z", active_s: 321}
+    review: {started_at: "2026-12-19T16:09:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T16:13:57Z", first_started_at: "2026-12-19T16:09:22Z", active_s: 275}
+    hydrate: {started_at: "2026-12-19T16:13:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T16:15:35Z", first_started_at: "2026-12-19T16:13:57Z", active_s: 98}
+    ship: {started_at: "2026-12-19T16:15:35Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T16:17:02Z", first_started_at: "2026-12-19T16:15:35Z", active_s: 87}
+prs:
+    - https://github.com/shllai/shll-cli/pull/159
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 698
+    deleted: 118
+    net: 580
+    excluding:
+        added: 310
+        deleted: 78
+        net: 232
+    tests:
+        added: 207
+        deleted: 17
+        net: 190
+    computed_at: "2026-12-19T16:17:02Z"
+    computed_at_stage: ship
+summary: Add non-legacy xk alias, refresh shll-toolkit triggers and Brew-free shll skill bundle, add uninstall agent hint, and update skill placement standard
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-19T16:17:02Z

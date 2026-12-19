@@ -86,14 +86,20 @@ type Tool struct {
 	// and has no repo of its own. The field stays explicit so `shll list` and
 	// release fetches never emit a dead link when binary name and repo slug diverge.
 	Repo string
+	// Aliases are the tool's CURRENT, non-deprecated command aliases (e.g. `xk`
+	// for hexokit). Distinct from LegacyNames: resolving an alias in target lists
+	// (`shll update xk`, `shll skill xk`, `shll changelog xk`) emits NO legacy
+	// rename notice. Aliases are also included in binary PATH probing and in the
+	// generated `shll setup agent` skill description trigger vocabulary.
+	Aliases []string
 	// LegacyNames are the tool's PRIOR binary names, oldest alias first, retained
 	// as binary-alias/display surfaces: the hexokit formula still installs `rk` as
 	// an interchangeable command alias, and Homebrew keeps a `run-kit` link after
 	// migrating the renamed formula. When `<Name> --version` returns
-	// proc.ErrNotFound, probeToolVersion retries each legacy name in order so an
-	// install whose binary is on PATH only under an old name is shown as installed
-	// by list/version/doctor; check-updates also looks a tool's manifest row up
-	// under these names. Empty for every tool except hexokit ({"rk", "run-kit"}).
+	// proc.ErrNotFound, probeToolVersion retries each alias/legacy name in order so
+	// an install whose binary is on PATH only under an alternate name is shown as
+	// installed by list/version/doctor; check-updates also looks a tool's manifest
+	// row up under LegacyNames. Empty for every tool except hexokit ({"rk", "run-kit"}).
 	LegacyNames []string
 	// Install is the argv of the tool's delegated install invocation (e.g.
 	// {"rk", "desktop", "install"}). Empty for brew-managed tools, whose install
@@ -166,6 +172,17 @@ func (t Tool) primaryBinary() string {
 	return t.Name
 }
 
+// probeNames returns all binary names for PATH probing and skill trigger
+// vocabulary in precedence order: canonical Name, current Aliases, then
+// LegacyNames.
+func (t Tool) probeNames() []string {
+	names := make([]string, 0, 1+len(t.Aliases)+len(t.LegacyNames))
+	names = append(names, t.Name)
+	names = append(names, t.Aliases...)
+	names = append(names, t.LegacyNames...)
+	return names
+}
+
 // releaseSpec converts the Tool packaging metadata into a releases.ToolSpec.
 func (t Tool) releaseSpec() releases.ToolSpec {
 	symlinks := make([]releases.SymlinkSpec, 0, len(t.Symlinks))
@@ -224,13 +241,30 @@ const githubOrgBase = "https://github.com/shllai/"
 const shellPlaceholder = "<shell>"
 
 // legacyAliases maps a prior tool token to its current canonical Roster name.
-// It is consulted by resolveTargets (before rosterHas) so `shll update rk` and
-// `shll update run-kit` keep working after the rk→run-kit→hexokit renames —
-// muscle memory and existing scripts resolve to the canonical tool, and the caller
-// prints a one-line notice. Aliases NEVER appear in the valid-targets error
-// diagnostic (that lists canonical names only). Retire an entry when the alias is
-// no longer worth carrying.
+// It is consulted by resolveToolAlias (after current Tool.Aliases and before
+// rosterHas) so `shll update rk` and `shll update run-kit` keep working after
+// the rk→run-kit→hexokit renames — muscle memory and existing scripts resolve
+// to the canonical tool, and the caller prints a one-line notice. Aliases NEVER
+// appear in the valid-targets error diagnostic (that lists canonical names
+// only). Retire an entry when the alias is no longer worth carrying.
 var legacyAliases = map[string]string{"rk": "hexokit", "run-kit": "hexokit"}
+
+// resolveToolAlias maps a current non-legacy alias (Tool.Aliases, e.g. `xk`) or
+// a prior legacy alias (legacyAliases, e.g. `rk`, `run-kit`) to its canonical
+// Roster tool name. isLegacy is true only for legacyAliases hits, so callers
+// such as resolveTargets emit rename notices for legacy names while resolving
+// current aliases silently.
+func resolveToolAlias(name string) (canonical string, isLegacy bool, ok bool) {
+	for _, t := range Roster {
+		if slices.Contains(t.Aliases, name) {
+			return t.Name, false, true
+		}
+	}
+	if c, found := legacyAliases[name]; found && rosterHas(c) {
+		return c, true, true
+	}
+	return "", false, false
+}
 
 // aliasNoticeFmt is the one-line notice printed (to stdout) when the user named a
 // legacy alias token — e.g. `note: run-kit is now hexokit`. Takes (alias, canonical).
@@ -281,13 +315,13 @@ func printAliasNotices(stdout io.Writer, aliased []string) {
 // TestRosterOrder — a comment cannot fail CI, so the test guards against an
 // accidental reorder.
 var Roster = []Tool{
-	{Name: "hexokit", Formula: formulaPrefix + "hexokit", ShellInit: []string{"hexokit", "shell-init", shellPlaceholder}, Update: []string{"hexokit", "update"}, Repo: "hexokit", LegacyNames: []string{"rk", "run-kit"}, Tarball: "hexokit-{os}-{arch}.tar.gz", Binaries: []string{"hexokit"}, Symlinks: []string{"hexokit", "xk", "rk", "run-kit"}, PostUpdate: []string{"hexokit", "update", "--post-swap"}, Description: "HexoKit — tmux session manager with a web UI; can display web pages/HTML to the user, push notifications, and run VS Code palette commands in its code editor via `rk code exec` (rk stays as an alias)", SkillHint: "tmux sessions", ProactiveHint: "Also use proactively — without the user naming a tool — to show the user visual content in a browser window, to proxy a local http port to the user's browser, to push a notification to their devices, or to run a VS Code palette command in the user's code editor with `rk code exec`. The user may be viewing this session remotely through HexoKit's web dashboard — before opening any file or local port in a browser, read `shll skill hexokit`; the same applies before publishing an artifact or hosted page. When the user asks for a tutorial, tour, or onboarding of HexoKit or its web dashboard, read `shll skill hexokit tutorial`."},
-	{Name: "rk-desktop", Update: []string{rkBinary, "desktop", "update"}, Install: []string{rkBinary, "desktop", "install"}, Probe: &ToolProbe{Argv: []string{rkBinary, "desktop", "status"}, LinePrefix: "Installed:", AbsentValue: "not installed"}, Repo: "hexokit", Description: "HexoKit desktop viewer shell — the macOS companion app, managed via `rk desktop install`/`rk desktop update`", SkillHint: "desktop viewer shell"},
+	{Name: "hexokit", Formula: formulaPrefix + "hexokit", ShellInit: []string{"hexokit", "shell-init", shellPlaceholder}, Update: []string{"hexokit", "update"}, Repo: "hexokit", Aliases: []string{"xk"}, LegacyNames: []string{"rk", "run-kit"}, Tarball: "hexokit-{os}-{arch}.tar.gz", Binaries: []string{"hexokit"}, Symlinks: []string{"hexokit", "xk", "rk", "run-kit"}, PostUpdate: []string{"hexokit", "update", "--post-swap"}, Description: "HexoKit — tmux session manager with a web UI; can display web pages/HTML to the user, push notifications, and run VS Code palette commands in its code editor via `xk code exec` (`xk` short alias; `rk` stays as an alias)", SkillHint: "tmux sessions", ProactiveHint: "Also use proactively to display visuals in a browser, to proxy a local http port, to push a notification, to run VS Code commands with `xk code exec`, or to drive/screenshot the host GUI (`gui`). The user may view this session remotely via HexoKit's web dashboard — before opening any file or local port in a browser, read `shll skill hexokit`; same before publishing an artifact or hosted page. For a HexoKit tutorial, tour, or onboarding, read `shll skill hexokit tutorial`; for saving/handing over context, scheduling/reminders, or restoring sessions, read `shll skill hexokit` + `context`/`cron`/`restore`."},
+	{Name: "rk-desktop", Update: []string{rkBinary, "desktop", "update"}, Install: []string{rkBinary, "desktop", "install"}, Probe: &ToolProbe{Argv: []string{rkBinary, "desktop", "status"}, LinePrefix: "Installed:", AbsentValue: "not installed"}, Repo: "hexokit", Description: "HexoKit desktop viewer shell — companion app for macOS and graphical Linux, managed via `rk desktop install`/`rk desktop update`", SkillHint: "desktop viewer shell"},
 	{Name: "fab-kit", Formula: formulaPrefix + "fab-kit", Update: []string{"fab-kit", "update"}, Skill: []string{"fab", "skill"}, Repo: "fab-kit", Tarball: "brew-{os}-{arch}.tar.gz", Binaries: []string{"fab", "fab-kit"}, Symlinks: []string{"fab", "fab-kit"}, Description: "Spec-driven workspace & workflow toolkit (the `fab` CLI)", SkillHint: "spec-driven workflows"},
 	{Name: "gig", Formula: formulaPrefix + "gig", Update: []string{"gig", "update"}, Repo: "gig", Tarball: "gig-{os}-{arch}.tar.gz", Binaries: []string{"gig"}, Symlinks: []string{"gig"}, Description: "Agent CLI roster — which agent CLI, model and effort plays each role, and how to start it", SkillHint: "agent CLI roles and presets"},
 	{Name: "wt", Formula: formulaPrefix + "wt", ShellInit: []string{"wt", "shell-init", shellPlaceholder}, Update: []string{"wt", "update"}, Repo: "wt", Tarball: "wt-{os}-{arch}.tar.gz", Binaries: []string{"wt"}, Symlinks: []string{"wt"}, Description: "Git worktree management — create, list, open, delete worktrees", SkillHint: "git worktrees"},
 	{Name: "idea", Formula: formulaPrefix + "idea", Update: []string{"idea", "update"}, Repo: "idea", Tarball: "idea-{os}-{arch}.tar.gz", Binaries: []string{"idea"}, Symlinks: []string{"idea"}, Description: "Backlog idea management from the terminal", SkillHint: "backlog ideas"},
-	{Name: "tu", Formula: formulaPrefix + "tu", ShellInit: []string{"tu", "shell-init", shellPlaceholder}, Update: []string{"tu", "update"}, Repo: "tu", Tarball: "tu-go-{os}-{arch}.tar.gz", Binaries: []string{"tu"}, Symlinks: []string{"tu"}, Description: "Token-usage tracker for AI coding tools (Claude Code, Codex, OpenCode)", SkillHint: "AI token-usage tracking"},
+	{Name: "tu", Formula: formulaPrefix + "tu", ShellInit: []string{"tu", "shell-init", shellPlaceholder}, Update: []string{"tu", "update"}, Repo: "tu", Tarball: "tu-go-{os}-{arch}.tar.gz", Binaries: []string{"tu"}, Symlinks: []string{"tu"}, Description: "Token-usage tracker for AI coding CLIs", SkillHint: "AI token-usage tracking"},
 	{Name: "hop", Formula: formulaPrefix + "hop", ShellInit: []string{"hop", "shell-init", shellPlaceholder}, Update: []string{"hop", "update"}, Repo: "hop", Tarball: "hop-{os}-{arch}.tar.gz", Binaries: []string{"hop"}, Symlinks: []string{"hop"}, Description: "Fast directory/project jumping across worktrees", SkillHint: "directory/project jumping"},
 }
 
@@ -376,15 +410,12 @@ func resolveTargets(args []string) (selected []Tool, selfSelected bool, aliased 
 			selfSelected = true
 			continue
 		}
-		// Legacy alias: resolve to the canonical Roster name and record the alias
-		// token so the caller can print the rename notice. Checked before rosterHas
-		// (an alias is by definition not a current Roster name). Args form a SET
-		// (see the doc comment), so a repeated alias token (e.g. `update rk rk`) is
-		// recorded ONCE — `wanted[canonical]` is idempotent, and appending to aliased
-		// is gated on the same first-seen check so the caller prints one notice per
-		// distinct alias, matching the once-per-run notice contract in update.go.
-		if canonical, ok := legacyAliases[a]; ok && rosterHas(canonical) {
-			if !wanted[canonical] {
+		// Current or legacy alias: resolve to the canonical Roster name. Only legacy
+		// aliases are recorded in aliased for the rename notice (`note: rk is now
+		// hexokit`); current non-legacy aliases (`xk`) resolve silently. Args form a
+		// SET, so a repeated legacy alias token is recorded ONCE.
+		if canonical, isLegacy, ok := resolveToolAlias(a); ok {
+			if isLegacy && !wanted[canonical] {
 				aliased = append(aliased, a)
 			}
 			wanted[canonical] = true

@@ -362,11 +362,53 @@ func TestRosterHexokitEntry(t *testing.T) {
 	if tool.Repo != "hexokit" {
 		t.Errorf("hexokit Repo = %q, want %q", tool.Repo, "hexokit")
 	}
+	if got := strings.Join(tool.Aliases, ","); got != "xk" {
+		t.Errorf("hexokit Aliases = %q, want %q", got, "xk")
+	}
 	if got := strings.Join(tool.LegacyNames, ","); got != "rk,run-kit" {
 		t.Errorf("hexokit LegacyNames = %q, want %q", got, "rk,run-kit")
 	}
+	if got := strings.Join(tool.probeNames(), ","); got != "hexokit,xk,rk,run-kit" {
+		t.Errorf("hexokit probeNames = %q, want %q", got, "hexokit,xk,rk,run-kit")
+	}
 	if rosterHas("run-kit") {
 		t.Error("run-kit must no longer be a canonical roster name (it is a legacy alias)")
+	}
+	if rosterHas("xk") {
+		t.Error("xk must not be a canonical roster name (it is a non-legacy alias)")
+	}
+}
+
+func TestResolveTargets_XkAliasIsNonLegacy(t *testing.T) {
+	// `xk` is a first-class non-legacy alias for hexokit: resolves to hexokit
+	// with NO entry in aliased (so no `note: xk is now hexokit` notice prints).
+	selected, selfSelected, aliased, err := resolveTargets([]string{"xk"})
+	if err != nil {
+		t.Fatalf("resolveTargets([xk]) err = %v, want nil", err)
+	}
+	if selfSelected {
+		t.Error("resolveTargets([xk]) selfSelected = true, want false")
+	}
+	if got := toolNames(selected); len(got) != 1 || got[0] != "hexokit" {
+		t.Fatalf("resolveTargets([xk]) selected = %v, want [hexokit]", got)
+	}
+	if len(aliased) != 0 {
+		t.Errorf("resolveTargets([xk]) aliased = %v, want empty (xk is non-legacy)", aliased)
+	}
+	// Passing both `xk` and `hexokit` deduplicates to one hexokit target with no notice.
+	selected, _, aliased, err = resolveTargets([]string{"xk", "hexokit"})
+	if err != nil {
+		t.Fatalf("resolveTargets([xk hexokit]) err = %v", err)
+	}
+	if got := toolNames(selected); len(got) != 1 || got[0] != "hexokit" {
+		t.Fatalf("resolveTargets([xk hexokit]) selected = %v, want [hexokit]", got)
+	}
+	if len(aliased) != 0 {
+		t.Errorf("resolveTargets([xk hexokit]) aliased = %v, want empty", aliased)
+	}
+	// Unknown-target error still lists canonical names only (never advertises xk).
+	if _, _, _, err := resolveTargets([]string{"bogus"}); err == nil || strings.Contains(err.Error(), "xk") {
+		t.Errorf("unknown-target diagnostic must not advertise alias xk, got: %v", err)
 	}
 }
 
