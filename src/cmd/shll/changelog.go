@@ -198,7 +198,7 @@ func parseChangelogSpecs(args []string) ([]changelogSpec, error) {
 			}
 			explicit, old, new = true, o, n
 		}
-		if canonical, ok := legacyAliases[name]; ok && rosterHas(canonical) {
+		if canonical, _, ok := resolveToolAlias(name); ok {
 			name = canonical
 		}
 		names = append(names, name)

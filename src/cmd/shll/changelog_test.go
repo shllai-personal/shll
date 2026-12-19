@@ -486,6 +486,27 @@ func TestChangelog_LegacyAliasResolvesToHexokit(t *testing.T) {
 	}
 }
 
+func TestChangelog_XkAliasResolvesToHexokit(t *testing.T) {
+	changelogServer(t, map[string]string{
+		"hexokit": relJSON([3]string{"v4.0.10", "xk-release", "body"}),
+	})
+	f := &fakeRunner{respond: func(req proc.Request) proc.Result {
+		return proc.Result{Err: errors.New("not installed")}
+	}}
+	installFakeRunner(t, f)
+
+	var stdout, stderr bytes.Buffer
+	if err := runChangelog(context.Background(), &stdout, &stderr, []string{"xk@4.0.9..4.0.10"}); err != nil {
+		t.Fatalf("runChangelog(xk@4.0.9..4.0.10) err = %v", err)
+	}
+	if !strings.Contains(stdout.String(), "xk-release") {
+		t.Fatalf("stdout missing hexokit release for xk alias:\n%s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "is now hexokit") || strings.Contains(stderr.String(), "is now hexokit") {
+		t.Errorf("xk alias must not emit a legacy rename notice; stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+}
+
 func TestChangelog_ExplicitRangeWorksUninstalled(t *testing.T) {
 	// rk NOT installed, but an explicit range never consults brew and works.
 	changelogServer(t, map[string]string{

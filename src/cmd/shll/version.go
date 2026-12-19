@@ -103,13 +103,14 @@ func probeToolVersionWithName(ctx context.Context, tool Tool) ([]byte, string, e
 		out, err := probeDelegatedVersion(ctx, tool)
 		return out, tool.Probe.Argv[0], err
 	}
-	name := tool.Name
+	names := tool.probeNames()
+	name := names[0]
 	out, err := probeVersionByName(ctx, name)
-	for _, legacy := range tool.LegacyNames {
+	for _, alt := range names[1:] {
 		if !errors.Is(err, proc.ErrNotFound) {
 			break
 		}
-		name = legacy
+		name = alt
 		out, err = probeVersionByName(ctx, name)
 	}
 	return out, name, err

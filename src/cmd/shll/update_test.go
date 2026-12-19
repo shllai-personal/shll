@@ -1802,3 +1802,28 @@ func TestUpdate_ConditionalAgentSkillRefresh(t *testing.T) {
 		}
 	})
 }
+
+func TestUpdate_XkAliasResolvesWithoutRenameNotice(t *testing.T) {
+	assets := map[string]fakeAssetSpec{
+		"hexokit": {version: "4.0.10", files: map[string]string{"hexokit": "hk-v4"}},
+	}
+	startReleaseServer(t, assets, nil, "")
+	env, dir := installWiredEnvDir(t)
+	home := filepath.Join(dir, "shll-home")
+	hkTool, _ := rosterTool("hexokit")
+	seedDirectInstall(t, home, "hexokit", "4.0.9", map[string]string{"hexokit": "hk-v4"}, hkTool.releaseSpec().Symlinks)
+	installFakeRunner(t, &fakeRunner{respond: func(proc.Request) proc.Result {
+		return proc.Result{Err: proc.ErrNotFound}
+	}})
+
+	var stdout, stderr bytes.Buffer
+	if err := runUpdate(context.Background(), env, &stdout, &stderr, true, []string{"xk"}); err != nil {
+		t.Fatalf("dry-run xk err = %v, stderr: %s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "hexokit") {
+		t.Errorf("dry-run xk should target hexokit:\n%s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "is now hexokit") || strings.Contains(stderr.String(), "is now hexokit") {
+		t.Errorf("xk is a non-legacy alias and must not emit a rename notice:\nstdout=%s\nstderr=%s", stdout.String(), stderr.String())
+	}
+}

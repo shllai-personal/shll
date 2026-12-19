@@ -512,6 +512,9 @@ func TestAgentSetup_BodyTeachesTwoStepAndStandards(t *testing.T) {
 	if !strings.Contains(agentSkillContent, "shll skill <tool>") {
 		t.Errorf("SKILL.md body must teach the per-tool `shll skill <tool>` step")
 	}
+	if !strings.Contains(agentSkillContent, "shll skill <tool> topics") {
+		t.Errorf("SKILL.md body must teach `shll skill <tool> topics`")
+	}
 	if !strings.Contains(agentSkillContent, "shll skill <tool> <topic>") {
 		t.Errorf("SKILL.md body must teach the topic form `shll skill <tool> <topic>`")
 	}
@@ -519,18 +522,18 @@ func TestAgentSetup_BodyTeachesTwoStepAndStandards(t *testing.T) {
 		t.Errorf("SKILL.md body must carry the `shll standards` pointer")
 	}
 	// The proactive-capabilities pointer line names the code bridge and its topic page.
-	if !strings.Contains(agentSkillContent, "rk code exec") {
-		t.Errorf("SKILL.md body must name the `rk code exec` editor-command capability")
+	if !strings.Contains(agentSkillContent, "xk code exec") {
+		t.Errorf("SKILL.md body must name the `xk code exec` editor-command capability")
 	}
-	if !strings.Contains(agentSkillContent, "shll skill hexokit code") {
-		t.Errorf("SKILL.md body must point at the `shll skill hexokit code` topic page")
+	for _, topic := range []string{"code", "gui", "tutorial", "context", "cron", "restore"} {
+		want := "shll skill hexokit " + topic
+		if !strings.Contains(agentSkillContent, want) {
+			t.Errorf("SKILL.md body must point at `%s`", want)
+		}
 	}
 	// The tutorial/onboarding routing line points at the tutorial topic page.
 	if !strings.Contains(agentSkillContent, "tutorial, tour, or onboarding") {
 		t.Errorf("SKILL.md body must carry the tutorial/tour/onboarding routing trigger words")
-	}
-	if !strings.Contains(agentSkillContent, "shll skill hexokit tutorial") {
-		t.Errorf("SKILL.md body must point at the `shll skill hexokit tutorial` topic page")
 	}
 	// It must NOT reintroduce stanza/sentinel wording.
 	if strings.Contains(agentSkillContent, "stanza") || strings.Contains(agentSkillContent, "sentinel") {
@@ -589,7 +592,7 @@ func TestRosterSkillHints(t *testing.T) {
 			t.Errorf("roster tool %q must declare a SkillHint", tool.Name)
 			continue
 		}
-		name := strings.Join(append([]string{tool.Name}, tool.LegacyNames...), "/")
+		name := strings.Join(tool.probeNames(), "/")
 		clause := tool.SkillHint + " (" + name + ")"
 		if !strings.Contains(desc, clause) {
 			t.Errorf("description missing clause %q, got: %s", clause, desc)
@@ -654,9 +657,14 @@ func TestRosterProactiveHint(t *testing.T) {
 		"to proxy a local http port",                               // (a) proxy trigger vocabulary
 		"before opening any file or local port in a browser, read", // (b) shadowing counter-instruction
 		"publishing an artifact",                                   // (c) hosted-artifact counter-instruction
-		"rk code exec",                                             // (d) editor-command trigger vocabulary
+		"xk code exec",                                             // (d) editor-command trigger vocabulary
 		"tutorial, tour, or onboarding",                            // (e) tutorial/onboarding routing triggers
 		"shll skill hexokit tutorial",                              // (e) …and its topic-page destination
+		"drive/screenshot the host GUI",                            // (f) host GUI trigger vocabulary
+		"saving/handing over context",                              // (g) context handover trigger vocabulary
+		"scheduling/reminders",                                     // (h) cron/reminder trigger vocabulary
+		"restoring sessions",                                       // (i) session restore trigger vocabulary
+		"`context`/`cron`/`restore`",                               // (g-i) topic destinations
 	} {
 		if !strings.Contains(desc, fragment) {
 			t.Errorf("description must contain the load-bearing fragment %q, got: %s", fragment, desc)
@@ -667,7 +675,7 @@ func TestRosterProactiveHint(t *testing.T) {
 	// of the "Use when driving" preamble): the hint must fall after every clause, so a
 	// hint mistakenly emitted between the preamble and the clause list must still fail.
 	last := Roster[len(Roster)-1]
-	lastName := strings.Join(append([]string{last.Name}, last.LegacyNames...), "/")
+	lastName := strings.Join(last.probeNames(), "/")
 	lastClause := last.SkillHint + " (" + lastName + ")"
 	lastClauseIdx := strings.Index(desc, lastClause)
 	hintIdx := strings.Index(desc, rk.ProactiveHint)
@@ -818,7 +826,7 @@ func TestAgentSkillDescription_HexokitTokens(t *testing.T) {
 	// its current name plus both prior names as trigger vocabulary, and routes
 	// agents to `shll skill hexokit`.
 	desc := agentSkillDescription()
-	for _, fragment := range []string{"tmux sessions (hexokit/rk/run-kit)", "read `shll skill hexokit`;"} {
+	for _, fragment := range []string{"tmux sessions (hexokit/xk/rk/run-kit)", "read `shll skill hexokit`;"} {
 		if !strings.Contains(desc, fragment) {
 			t.Errorf("description must contain %q, got: %s", fragment, desc)
 		}

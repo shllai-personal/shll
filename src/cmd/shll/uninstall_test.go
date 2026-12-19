@@ -649,3 +649,39 @@ func TestUninstall_BrewTapFailureAbortsBeforeRemoval(t *testing.T) {
 		t.Errorf("direct-installed wt must not be removed when brew inventory fails")
 	}
 }
+
+func TestPrintRemovalPlan_AgentUnwireHint(t *testing.T) {
+	hexokit, _ := rosterTool("hexokit")
+	wt, _ := rosterTool("wt")
+
+	for _, tc := range []struct {
+		name      string
+		targets   []uninstallTarget
+		wantAgent bool
+	}{
+		{
+			name:      "shll self shows agent hint",
+			targets:   []uninstallTarget{{tool: shllSelf, version: "0.3.22", isDirect: true, isSelf: true, hasInit: true}},
+			wantAgent: true,
+		},
+		{
+			name:      "hexokit shows agent hint",
+			targets:   []uninstallTarget{{tool: hexokit, version: "4.0.10", isDirect: true, hasInit: true}},
+			wantAgent: true,
+		},
+		{
+			name:      "leaf tool alone omits agent hint",
+			targets:   []uninstallTarget{{tool: wt, version: "0.1.13", isDirect: true, hasInit: true}},
+			wantAgent: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			printRemovalPlan(&stdout, tc.targets)
+			got := strings.Contains(stdout.String(), agentUnwireHint)
+			if got != tc.wantAgent {
+				t.Errorf("contains agentUnwireHint = %v, want %v; output:\n%s", got, tc.wantAgent, stdout.String())
+			}
+		})
+	}
+}

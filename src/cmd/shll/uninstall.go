@@ -42,6 +42,7 @@ const (
 	shllFarewellMsg       = "shll has been uninstalled. Reinstall the toolkit with: curl -fsSL https://shll.ai/install | sh"
 	hexokitDaemonStopHint = "Before removal, run 'hexokit daemon stop' if you want to stop the HexoKit daemon."
 	shellUnwireHint       = "Before removal, run 'shll setup shell --uninstall' if you want to remove shell integration."
+	agentUnwireHint       = "Before removal, run 'shll setup agent --uninstall' if you want to remove agent skills and hooks."
 	shellManualUnwireFmt  = "To remove shell integration manually, delete the block from '%s' through '%s' (or the legacy block from '%s' through '%s') in your shell startup file."
 )
 
@@ -365,6 +366,7 @@ func printRemovalPlan(stdout io.Writer, actionable []uninstallTarget) {
 		}
 	}
 	showShellHint := false
+	showAgentHint := false
 	stopDaemon := false
 	for _, a := range actionable {
 		pad := strings.Repeat(" ", width-len(a.tool.Name))
@@ -378,6 +380,7 @@ func printRemovalPlan(stdout io.Writer, actionable []uninstallTarget) {
 		}
 		fmt.Fprintf(stdout, "%s%s%s%s%s  (%s)\n", previewIndent, a.tool.Name, pad, previewGap, targetLabel, version)
 		showShellHint = showShellHint || a.isSelf || a.hasInit
+		showAgentHint = showAgentHint || a.isSelf || a.tool.Name == hexokitToolName
 		stopDaemon = stopDaemon || a.tool.Name == hexokitToolName
 	}
 	if stopDaemon {
@@ -385,6 +388,9 @@ func printRemovalPlan(stdout io.Writer, actionable []uninstallTarget) {
 	}
 	if showShellHint {
 		fmt.Fprintln(stdout, shellUnwireHint)
+	}
+	if showAgentHint {
+		fmt.Fprintln(stdout, agentUnwireHint)
 	}
 }
 
