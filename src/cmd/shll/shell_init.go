@@ -11,9 +11,23 @@ import (
 	"github.com/shllai/shll-cli/internal/proc"
 )
 
-// shllPathLine is the single-line, zero-subshell, eval-safe POSIX shell guard
-// that idempotently prepends <shll-home>/bin to PATH when absent. Used by
-// `shll setup shell` for `# >>> shll path >>>` in ~/.zshenv / ~/.profile.
+// shllEnvSourceLine is the single-line, zero-subshell, eval-safe POSIX shell
+// snippet placed inside `# >>> shll >>>` in user dotfiles. It sources the
+// shll-owned `<shll-home>/env` file when present so PATH and tool env.d
+// drop-ins evolve without rewriting user dotfiles.
+const shllEnvSourceLine = `[ -f "${SHLL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/shll}/env" ] && . "${SHLL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/shll}/env"`
+
+// shllEnvFileContent is the managed POSIX shell file written at
+// `<shll-home>/env` by `shll setup shell`. Sourcing it prepends `<shll-home>/bin`
+// to PATH when absent, loads HexoKit's managed drop-in when present, and always
+// exits 0 via `unset`.
+const shllEnvFileContent = "# Managed by shll — do not edit.\n" +
+	`_shll_home="${SHLL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/shll}"` + "\n" +
+	`case ":$PATH:" in *":$_shll_home/bin:"*) ;; *) export PATH="$_shll_home/bin:$PATH" ;; esac` + "\n" +
+	`[ -r "$_shll_home/env.d/hexokit.sh" ] && . "$_shll_home/env.d/hexokit.sh"` + "\n" +
+	"unset _shll_home\n"
+
+// shllPathLine is retained for migrating/testing legacy `# >>> shll path >>>` blocks.
 const shllPathLine = `case ":$PATH:" in *":${SHLL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/shll}/bin:"*) ;; *) export PATH="${SHLL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/shll}/bin:$PATH" ;; esac`
 
 // shllPathReassertBlock is the eval-safe, idempotent POSIX shell snippet

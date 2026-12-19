@@ -74,19 +74,21 @@ ensure_path() {
         *":${bin_dir}:"*) ;;
         *) PATH="${bin_dir}${PATH:+:${PATH}}" ;;
     esac
-    rk_shims="${XDG_DATA_HOME:-$HOME/.local/share}/rk/shims"
-    case ":${PATH}:" in
-        ":${rk_shims}:"*) ;;
-        *":${rk_shims}:"*)
-            _p=":${PATH}:"
-            _pre="${_p%%:${rk_shims}:*}"
-            _post="${_p#*:${rk_shims}:}"
-            _pre="${_pre#:}"
-            _post="${_post%:}"
-            _rest="${_pre}${_pre:+${_post:+:}}${_post}"
-            PATH="${rk_shims}${_rest:+:${_rest}}"
-            ;;
-    esac
+    for _shims in "${XDG_DATA_HOME:-$HOME/.local/share}/rk/shims" "${XDG_DATA_HOME:-$HOME/.local/share}/hexokit/shims"; do
+        case ":${PATH}:" in
+            ":${_shims}:"*) ;;
+            *":${_shims}:"*)
+                _p=":${PATH}:"
+                _pre="${_p%%:${_shims}:*}"
+                _post="${_p#*:${_shims}:}"
+                _pre="${_pre#:}"
+                _post="${_post%:}"
+                _rest="${_pre}${_pre:+${_post:+:}}${_post}"
+                PATH="${_shims}${_rest:+:${_rest}}"
+                ;;
+        esac
+    done
+    unset _shims
     _extra="${SHLL_EXTRA_PATH-/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin}"
     if [ -n "${HOME-}" ]; then
         _extra="${HOME}/.local/bin${_extra:+:${_extra}}"
@@ -144,9 +146,22 @@ main() {
         mv -f "$tmpdir/extract/shll" "$shll_home/bin/shll"
     fi
 
-    if [ "$(basename "${SHELL:-}")" = zsh ] && [ ! -e "${ZDOTDIR:-$HOME}/.zshrc" ]; then
-        (: >>"${ZDOTDIR:-$HOME}/.zshrc") 2>/dev/null || true
-    fi
+    case "$(basename "${SHELL:-}")" in
+        zsh)
+            if [ ! -e "${ZDOTDIR:-$HOME}/.zshrc" ]; then
+                (: >>"${ZDOTDIR:-$HOME}/.zshrc") 2>/dev/null || true
+            fi
+            ;;
+        bash)
+            if [ "$os" = darwin ]; then
+                if [ ! -e "$HOME/.bash_profile" ] && [ ! -e "$HOME/.bash_login" ] && [ ! -e "$HOME/.profile" ]; then
+                    (: >>"$HOME/.bash_profile") 2>/dev/null || true
+                fi
+            elif [ ! -e "$HOME/.bashrc" ]; then
+                (: >>"$HOME/.bashrc") 2>/dev/null || true
+            fi
+            ;;
+    esac
 
     ensure_path "$shll_home/bin"
 

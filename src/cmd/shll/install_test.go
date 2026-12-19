@@ -40,14 +40,20 @@ func installEnvDir(t *testing.T, shell, rcContent string) (func(string) string, 
 
 func installWiredEnv(t *testing.T) func(string) string {
 	t.Helper()
-	env, _ := installEnvDir(t, "/bin/zsh", "export FOO=bar\n"+tNewBlockZsh)
+	env, _ := installWiredEnvDir(t)
 	return env
 }
 
 func installWiredEnvDir(t *testing.T) (func(string) string, string) {
 	t.Helper()
 	env, dir := installEnvDir(t, "/bin/zsh", "export FOO=bar\n"+tNewBlockZsh)
-	if err := os.WriteFile(filepath.Join(dir, ".zshenv"), buildPathBlock(), 0o644); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "shll-home"), 0o755); err != nil {
+		t.Fatalf("mkdir shll-home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "shll-home", "env"), []byte(shllEnvFileContent), 0o644); err != nil {
+		t.Fatalf("write shll/env: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".zshenv"), buildEnvBlock(), 0o644); err != nil {
 		t.Fatalf("write zshenv: %v", err)
 	}
 	return env, dir
@@ -696,6 +702,40 @@ func TestInstall_PostInstallSetupTests(t *testing.T) {
 		}
 		if !strings.Contains(stdout.String(), "exec $SHELL") {
 			t.Fatalf("expected exec $SHELL reminder after upgrade:\n%s", stdout.String())
+		}
+	})
+
+	t.Run("unresolved $SHELL warns and prints PATH + setup hints instead of silent skip", func(t *testing.T) {
+		f := allInstalledHexokitState(false)
+		installFakeRunner(t, f)
+		env, dir := installEnvDir(t, "/bin/sh", "export FOO=bar\n")
+
+		var stdout, stderr bytes.Buffer
+		runPostInstallSetup(context.Background(), env, &stdout, &stderr, false, false, true)
+		if !strings.Contains(stderr.String(), "$SHELL=\"/bin/sh\" is unsupported") {
+			t.Fatalf("expected unresolved-$SHELL warning on stderr, got: %q", stderr.String())
+		}
+		wantBin := filepath.Join(dir, "shll-home", "bin")
+		if !strings.Contains(stdout.String(), "export PATH=\""+wantBin+":$PATH\"") {
+			t.Fatalf("expected export PATH hint in stdout, got: %q", stdout.String())
+		}
+		if !strings.Contains(stdout.String(), "shll setup shell") {
+			t.Fatalf("expected shll setup shell nudge in stdout, got: %q", stdout.String())
+		}
+	})
+
+	t.Run("corrupt sentinel block warns and prints setup nudge instead of silent skip", func(t *testing.T) {
+		f := allInstalledHexokitState(false)
+		installFakeRunner(t, f)
+		env, _ := installEnvDir(t, "/bin/zsh", openSentinel+"\neval \"$(shll shell-init zsh)\"\n")
+
+		var stdout, stderr bytes.Buffer
+		runPostInstallSetup(context.Background(), env, &stdout, &stderr, false, false, true)
+		if !strings.Contains(stderr.String(), "corrupted shll sentinel block") {
+			t.Fatalf("expected corrupt-block warning on stderr, got: %q", stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "shll setup shell") {
+			t.Fatalf("expected shll setup shell nudge in stdout, got: %q", stdout.String())
 		}
 	})
 }

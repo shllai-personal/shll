@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/shllai/shll-cli/internal/releases"
 )
 
 // osGoos is the operating-system identifier used for cross-platform branching
@@ -25,15 +27,19 @@ var osGoos = runtime.GOOS
 // matching these literally), so they are extracted as named constants per
 // fab/project/code-quality.md (no magic strings).
 //
-// Shell wiring is split across two minimal 1-line sentinel blocks:
-//   - `# >>> shll path >>>` / `# <<< shll path <<<` in ~/.zshenv (zsh) or
-//     ~/.profile / ~/.bash_profile (bash): adds <shll-home>/bin to PATH for
-//     login and non-interactive shells with zero subshells.
-//   - `# >>> shll >>>` / `# <<< shll <<<` in ~/.zshrc / ~/.bashrc: holds only
-//     `eval "$(shll shell-init <shell>)"` for interactive shells.
+// Shell wiring uses ONE sentinel pair (`# >>> shll >>>` / `# <<< shll <<<`)
+// backed by a shll-owned POSIX file at `<shll-home>/env` (plus tool drop-ins
+// under `<shll-home>/env.d/`):
+//   - Login/env file (~/.zshenv for zsh; ~/.profile / ~/.bash_profile /
+//     ~/.bash_login for bash, omitted when identical to the interactive rc
+//     file such as macOS ~/.bash_profile): 1 line sourcing `<shll-home>/env`.
+//   - Interactive rc file (~/.zshrc / ~/.bashrc / macOS ~/.bash_profile):
+//     sources `<shll-home>/env` (covering non-login interactive bash,
+//     `exec $SHELL`, `source ~/.bashrc`, and `--rc-file`), then runs
+//     `eval "$(shll shell-init <shell>)"`.
 //
-// The legacy `# >>> shll shell-init >>>` pair is recognized only for migration
-// and uninstall of pre-existing blocks.
+// The legacy `# >>> shll path >>>` and `# >>> shll shell-init >>>` pairs are
+// recognized only for in-place migration and `--uninstall`.
 const (
 	openSentinel  = "# >>> shll >>>"
 	closeSentinel = "# <<< shll <<<"
@@ -171,7 +177,8 @@ func resolveRcFile(shell string, env func(string) string) string {
 // (which is ${ZDOTDIR:-$HOME} for zsh and $HOME for bash):
 //
 //   - zsh:  <dir>/.zshenv
-//   - bash: <dir>/.bash_profile if it exists and does NOT source .profile;
+//   - bash: first existing of <dir>/.bash_profile or <dir>/.bash_login that
+//     does NOT source .profile (matching bash's own login-shell lookup order);
 //     otherwise <dir>/.profile
 //
 // Deriving from filepath.Dir(rcPath) keeps call sites (install, update)
@@ -181,9 +188,16 @@ func resolvePathFileFromDir(shell, dir string) string {
 	case "zsh":
 		return filepath.Join(dir, ".zshenv")
 	case "bash":
-		bashProfile := filepath.Join(dir, ".bash_profile")
-		if content, err := os.ReadFile(bashProfile); err == nil && !sourcesDotProfile(content) {
-			return bashProfile
+		for _, name := range []string{".bash_profile", ".bash_login"} {
+			candidate := filepath.Join(dir, name)
+			content, err := os.ReadFile(candidate)
+			if err != nil {
+				continue
+			}
+			if !sourcesDotProfile(content) {
+				return candidate
+			}
+			return filepath.Join(dir, ".profile")
 		}
 		return filepath.Join(dir, ".profile")
 	}
@@ -224,6 +238,7 @@ func bashPathCandidateFiles(dir string) []string {
 	return []string{
 		filepath.Join(dir, ".profile"),
 		filepath.Join(dir, ".bash_profile"),
+		filepath.Join(dir, ".bash_login"),
 	}
 }
 
@@ -253,23 +268,89 @@ func buildBlockBody(lines []string) []byte {
 	return buildBlockWith(openSentinel, closeSentinel, lines)
 }
 
-// buildPathBlock returns the 1-line `# >>> shll path >>>` block written to
-// ~/.zshenv (zsh) or ~/.profile / ~/.bash_profile (bash).
+// buildEnvBlock returns the 1-line `# >>> shll >>>` block written to the
+// login/env file (~/.zshenv for zsh; ~/.profile / ~/.bash_profile /
+// ~/.bash_login for bash when distinct from the interactive rc file).
+func buildEnvBlock() []byte {
+	return buildBlockBody([]string{shllEnvSourceLine})
+}
+
+// buildPathBlock is kept as a legacy alias for buildEnvBlock for callers/tests
+// referencing the login/env block.
 func buildPathBlock() []byte {
-	return buildBlockWith(pathOpenSentinel, pathCloseSentinel, []string{shllPathLine})
+	return buildEnvBlock()
+}
+
+// shllEnvPath returns `<shll-home>/env` for env.
+func shllEnvPath(env func(string) string) (string, error) {
+	home, err := releases.ManagedHomeWithEnv(env)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "env"), nil
+}
+
+// ensureShllEnvFile writes `<shll-home>/env` atomically (mode 0644) when
+// absent or stale. Returns (path, changed, err).
+func ensureShllEnvFile(env func(string) string, stderr io.Writer) (string, bool, error) {
+	envPath, err := shllEnvPath(env)
+	if err != nil {
+		fmt.Fprintf(stderr, "shll setup shell: resolve shll home: %v\n", err)
+		return "", false, errSilent
+	}
+	want := []byte(shllEnvFileContent)
+	if existing, readErr := os.ReadFile(envPath); readErr == nil && bytes.Equal(existing, want) {
+		return envPath, false, nil
+	}
+	dir := filepath.Dir(envPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		fmt.Fprintf(stderr, "shll setup shell: create %s: %v\n", dir, err)
+		return "", false, errSilent
+	}
+	tmp, err := os.CreateTemp(dir, ".env.tmp.*")
+	if err != nil {
+		fmt.Fprintf(stderr, "shll setup shell: create temp env in %s: %v\n", dir, err)
+		return "", false, errSilent
+	}
+	tmpName := tmp.Name()
+	if _, werr := tmp.Write(want); werr != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		fmt.Fprintf(stderr, "shll setup shell: write %s: %v\n", envPath, werr)
+		return "", false, errSilent
+	}
+	if cerr := tmp.Close(); cerr != nil {
+		_ = os.Remove(tmpName)
+		fmt.Fprintf(stderr, "shll setup shell: close %s: %v\n", envPath, cerr)
+		return "", false, errSilent
+	}
+	if err := os.Chmod(tmpName, 0o644); err != nil {
+		_ = os.Remove(tmpName)
+		fmt.Fprintf(stderr, "shll setup shell: chmod %s: %v\n", envPath, err)
+		return "", false, errSilent
+	}
+	if err := os.Rename(tmpName, envPath); err != nil {
+		_ = os.Remove(tmpName)
+		fmt.Fprintf(stderr, "shll setup shell: rename %s: %v\n", envPath, err)
+		return "", false, errSilent
+	}
+	return envPath, true, nil
 }
 
 // wantLines computes the canonical set of managed lines for the interactive rc
-// `# >>> shll >>>` block: literally the single eval line. Any older verbose
-// lines (e.g. `_shll_bin` + `_rk_shims` PATH surgery, or a former
-// `export HOMEBREW_REQUIRE_TAP_TRUST=1`) are dropped when the block is
-// rewritten in place.
+// `# >>> shll >>>` block: source `<shll-home>/env` followed immediately by the
+// eval line. Sourcing `<shll-home>/env` ahead of eval guarantees non-login
+// interactive bash (`exec $SHELL`, `source ~/.bashrc`, desktop terminals),
+// fresh `source ~/.zshrc`, and `--rc-file` installs never hit
+// `shll: command not found`. Any older lines (inline PATH guards, `_shll_bin` +
+// `_rk_shims` PATH surgery, or `export HOMEBREW_REQUIRE_TAP_TRUST=1`) are
+// dropped when the block is rewritten in place.
 func wantLines(_ blockMatch, shell string) []string {
-	return []string{evalLine(shell)}
+	return []string{shllEnvSourceLine, evalLine(shell)}
 }
 
-// buildBlock returns the 1-line managed eval block under `# >>> shll >>>` for
-// the given shell. Used by --print (--rc-file) and as the fresh-install body.
+// buildBlock returns the canonical managed env+eval block under `# >>> shll >>>`
+// for the given shell. Used by --print (--rc-file) and as the fresh-install body.
 func buildBlock(shell string) []byte {
 	return buildBlockBody(wantLines(blockMatch{}, shell))
 }
@@ -281,12 +362,11 @@ type blockMatch struct {
 	start, end int
 	// hasEval reports whether the existing block carries an eval line.
 	hasEval bool
-	// exactEval reports whether the existing block's non-empty body consists of
-	// strictly one eval line (no leftover multi-line `_shll_bin` / `_rk_shims`
-	// or stale export lines).
+	// exactEval reports whether the existing block's non-empty body matches the
+	// canonical 2-line `[shllEnvSourceLine, eval "$(shll shell-init ...)` shape.
 	exactEval bool
 	// hasPathLine reports whether the existing block's trimmed body matches the
-	// canonical 1-line shllPathLine (used for `# >>> shll path >>>` blocks).
+	// canonical 1-line shllEnvSourceLine (used for login/env `# >>> shll >>>` blocks).
 	hasPathLine bool
 }
 
@@ -329,10 +409,10 @@ func findBlockWith(content []byte, open, close string) (m blockMatch, ok, partia
 			m.hasEval = true
 		}
 	}
-	if len(nonEmpty) == 1 && m.hasEval {
+	if len(nonEmpty) == 2 && nonEmpty[0] == shllEnvSourceLine && strings.HasPrefix(nonEmpty[1], evalLinePrefix) {
 		m.exactEval = true
 	}
-	if len(nonEmpty) == 1 && nonEmpty[0] == shllPathLine {
+	if len(nonEmpty) == 1 && nonEmpty[0] == shllEnvSourceLine {
 		m.hasPathLine = true
 	}
 	return m, true, false
@@ -413,20 +493,24 @@ func runShellSetup(ctx context.Context, args []string, rcFileFlag string, printM
 	case uninstallMode:
 		return runShellSetupUninstall(shell, rcPath, userProvided, stdout, stderr)
 	default:
-		return runShellSetupDefault(shell, rcPath, userProvided, stdout, stderr)
+		return runShellSetupDefaultWithEnv(os.Getenv, shell, rcPath, userProvided, stdout, stderr)
 	}
 }
 
-// locateBlock finds the shll-managed block in content, recognizing BOTH the new
-// `# >>> shll >>>` sentinel and the legacy `# >>> shll shell-init >>>` sentinel.
-// It is the single block-location entry point for install/migration.
-//
-// Returns:
-//   - newM/newOK: the new-sentinel block (if present).
-//   - legacyM/legacyOK: the legacy-sentinel block (if present).
-//   - partial: true when EITHER sentinel is open without its matching close
-//     (corrupted) — the caller MUST refuse to modify the file (exit 2) rather
-//     than guess the block bounds.
+// locateAllBlocks finds every shll-managed block in content across the active
+// `# >>> shll >>>` sentinel and both legacy sentinels (`# >>> shll shell-init >>>`
+// and `# >>> shll path >>>`). partial is true when any sentinel is open without
+// its matching close.
+func locateAllBlocks(content []byte) (newM blockMatch, newOK bool, legacyM blockMatch, legacyOK bool, pathM blockMatch, pathOK bool, partial bool) {
+	var np, lp, pp bool
+	newM, newOK, np = findBlockWith(content, openSentinel, closeSentinel)
+	legacyM, legacyOK, lp = findBlockWith(content, legacyOpenSentinel, legacyCloseSentinel)
+	pathM, pathOK, pp = findBlockWith(content, pathOpenSentinel, pathCloseSentinel)
+	return newM, newOK, legacyM, legacyOK, pathM, pathOK, np || lp || pp
+}
+
+// locateBlock finds the `# >>> shll >>>` and legacy `# >>> shll shell-init >>>`
+// blocks in content (kept for existing tests).
 func locateBlock(content []byte) (newM blockMatch, newOK bool, legacyM blockMatch, legacyOK bool, partial bool) {
 	var np, lp bool
 	newM, newOK, np = findBlockWith(content, openSentinel, closeSentinel)
@@ -434,29 +518,12 @@ func locateBlock(content []byte) (newM blockMatch, newOK bool, legacyM blockMatc
 	return newM, newOK, legacyM, legacyOK, np || lp
 }
 
-// runShellSetupDefault implements the default install path as a rewrite into the
-// single shll-managed block (new `# >>> shll >>>` sentinel). The flow:
-//
-//	stat (no O_CREATE) → read → locate block (new + legacy) → refuse on partial →
-//	compute desired lines (eval-only) → no-op if the block is already
-//	byte-identical → otherwise rewrite in place (in-block / migration /
-//	both-sentinels-present) or append a fresh block.
-//
-// Two write strategies preserve the symlink invariant: a fresh append uses plain
-// O_APPEND (follows the symlink, atomic for a sub-PIPE_BUF block); an in-place
-// rewrite (existing block present, or migration) is read-modify-write and so
-// resolves the symlink chain before an O_TRUNC write to the real file.
-//
-// A pre-existing block carrying a stale `export HOMEBREW_REQUIRE_TAP_TRUST=1`
-// line (a former --trust-tap install) is rewritten to the eval-only block on this
-// path: findBlockWith doesn't recognize the export line, and rewriteBlocks splices
-// out the whole old block range and inserts the freshly-built eval-only block, so
-// the stale line is dropped (active cleanup).
-//
-// userProvidedPath controls the missing-file error wording: with --rc-file the
-// user named the path explicitly, so the "shll won't create rc files" hint is
-// dropped.
+// runShellSetupDefault wraps runShellSetupDefaultWithEnv with os.Getenv.
 func runShellSetupDefault(shell, rcPath string, userProvidedPath bool, stdout, stderr io.Writer) error {
+	return runShellSetupDefaultWithEnv(os.Getenv, shell, rcPath, userProvidedPath, stdout, stderr)
+}
+
+func runShellSetupDefaultWithEnv(env func(string) string, shell, rcPath string, userProvidedPath bool, stdout, stderr io.Writer) error {
 	if _, err := os.Stat(rcPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if userProvidedPath {
@@ -473,77 +540,102 @@ func runShellSetupDefault(shell, rcPath string, userProvidedPath bool, stdout, s
 		return errSilent
 	}
 
-	newM, newOK, legacyM, legacyOK, partial := locateBlock(content)
+	newM, newOK, legacyM, legacyOK, pathM, pathOK, partial := locateAllBlocks(content)
 	if partial {
-		// Open-without-close sentinel — corrupted/partial. Guessing the bounds
-		// risks corrupting the user's rc file, so refuse and direct manual cleanup.
 		return &errExitCode{code: 2, msg: fmt.Sprintf("shll setup shell: %s has an shll block with an opening sentinel but no matching closing sentinel. Refusing to modify a corrupted block — fix or remove it manually, then re-run.", rcPath)}
 	}
 
-	// Pre-validate the companion PATH file (when --rc-file was not passed)
-	// BEFORE modifying either file so a corrupt sentinel fails closed cleanly.
+	// Pre-validate the companion login/env file (when --rc-file was not passed
+	// and pathFile is distinct from rcPath) BEFORE modifying any file so a
+	// corrupt sentinel fails closed cleanly.
 	var pathFile string
 	if !userProvidedPath {
-		pathFile = resolvePathFileFromDir(shell, filepath.Dir(rcPath))
-		if pathContent, readErr := os.ReadFile(pathFile); readErr == nil {
-			if _, _, pathPartial := findBlockWith(pathContent, pathOpenSentinel, pathCloseSentinel); pathPartial {
-				return &errExitCode{code: 2, msg: fmt.Sprintf("shll setup shell: %s has an shll path block with an opening sentinel but no matching closing sentinel. Refusing to modify a corrupted block — fix or remove it manually, then re-run.", pathFile)}
+		candidate := resolvePathFileFromDir(shell, filepath.Dir(rcPath))
+		if filepath.Clean(candidate) != filepath.Clean(rcPath) {
+			pathFile = candidate
+			if pathContent, readErr := os.ReadFile(pathFile); readErr == nil {
+				if _, _, _, _, _, _, pathPartial := locateAllBlocks(pathContent); pathPartial {
+					return &errExitCode{code: 2, msg: fmt.Sprintf("shll setup shell: %s has an shll block with an opening sentinel but no matching closing sentinel. Refusing to modify a corrupted block — fix or remove it manually, then re-run.", pathFile)}
+				}
+			} else if !errors.Is(readErr, os.ErrNotExist) {
+				fmt.Fprintf(stderr, "shll setup shell: read %s: %v\n", pathFile, readErr)
+				return errSilent
 			}
-		} else if !errors.Is(readErr, os.ErrNotExist) {
-			fmt.Fprintf(stderr, "shll setup shell: read %s: %v\n", pathFile, readErr)
-			return errSilent
 		}
 	}
 
-	pathChanged := false
+	// Ensure `<shll-home>/env` exists and is current before referencing it from dotfiles.
+	_, envChanged, err := ensureShllEnvFile(env, stderr)
+	if err != nil {
+		return err
+	}
+
+	pathChanged := envChanged
 	if pathFile != "" {
-		changed, err := ensurePathBlock(pathFile, stderr)
+		changed, err := ensureEnvBlock(pathFile, stderr)
 		if err != nil {
 			return err
 		}
-		pathChanged = changed
-		if pathChanged && pathFile != rcPath {
-			fmt.Fprintf(stdout, "Installed shll PATH wiring to %s.\n", pathFile)
-		}
-		// If pathFile and rcPath are the same file (e.g. darwin ~/.bash_profile),
-		// re-read rcPath so the eval-block update operates on the latest bytes.
-		if pathChanged && pathFile == rcPath {
-			content, err = os.ReadFile(rcPath)
-			if err != nil {
-				fmt.Fprintf(stderr, "shll setup shell: read %s: %v\n", rcPath, err)
-				return errSilent
-			}
-			newM, newOK, legacyM, legacyOK, _ = locateBlock(content)
+		if changed {
+			pathChanged = true
+			fmt.Fprintf(stdout, "Installed shll env wiring to %s.\n", pathFile)
 		}
 	}
 
 	desired := buildBlockBody(wantLines(blockMatch{}, shell))
 
-	switch {
-	case !newOK && !legacyOK:
-		// If the user hand-wrote a bare top-level `eval "$(shll shell-init ...)"`
-		// line, adopt it in place so only one eval line exists in the rc file.
+	if !newOK && !legacyOK && !pathOK {
 		if bareStart, bareEnd, hasBare := findBareEvalLine(content); hasBare {
 			return replaceBareEvalLine(rcPath, content, desired, bareStart, bareEnd, stdout, stderr)
 		}
-		// No existing block — append a fresh one (plain O_APPEND, symlink-safe).
 		return appendBlock(rcPath, content, desired, stdout, stderr)
-	default:
-		// One or both blocks exist — rewrite in place. Splice out every existing
-		// shll block and insert the canonical 1-line eval block at the earliest
-		// block position. Any stale lines (e.g. verbose _shll_bin/_rk_shims or a
-		// former export line) in the removed range are dropped.
-		return rewriteBlocks(rcPath, content, desired, newM, newOK, legacyM, legacyOK, pathChanged, stdout, stderr)
 	}
+
+	var existing []blockMatch
+	if newOK {
+		existing = append(existing, newM)
+	}
+	if legacyOK {
+		existing = append(existing, legacyM)
+	}
+	if pathOK {
+		existing = append(existing, pathM)
+	}
+	return rewriteBlockMatches(rcPath, content, desired, existing, pathChanged, stdout, stderr)
 }
 
-// ensurePathBlock creates or updates the `# >>> shll path >>>` block in
-// pathFile (e.g. ~/.zshenv or ~/.profile). Creates pathFile at mode 0644 when
-// absent (fresh accounts rarely pre-create ~/.zshenv); uses symlink-preserving
-// O_APPEND / EvalSymlinks→O_TRUNC when present. Returns changed=true iff bytes
-// were written.
-func ensurePathBlock(pathFile string, stderr io.Writer) (changed bool, err error) {
-	desired := buildPathBlock()
+// spliceBlockMatches splices out every match in existing (which must be
+// non-empty and non-overlapping) and inserts replacement at the earliest
+// match start.
+func spliceBlockMatches(content, replacement []byte, existing []blockMatch) []byte {
+	ranges := append([]blockMatch(nil), existing...)
+	for i := 1; i < len(ranges); i++ {
+		for j := i; j > 0 && ranges[j-1].start > ranges[j].start; j-- {
+			ranges[j-1], ranges[j] = ranges[j], ranges[j-1]
+		}
+	}
+	insertAt := ranges[0].start
+	work := content
+	for i := len(ranges) - 1; i >= 0; i-- {
+		r := ranges[i]
+		spliced := make([]byte, 0, len(work)-(r.end-r.start))
+		spliced = append(spliced, work[:r.start]...)
+		spliced = append(spliced, work[r.end:]...)
+		work = spliced
+	}
+	merged := make([]byte, 0, len(work)+len(replacement))
+	merged = append(merged, work[:insertAt]...)
+	merged = append(merged, replacement...)
+	merged = append(merged, work[insertAt:]...)
+	return merged
+}
+
+// ensureEnvBlock creates or updates the `# >>> shll >>>` env-sourcing block in
+// pathFile (e.g. ~/.zshenv or ~/.profile), migrating any legacy
+// `# >>> shll path >>>` block in place. Creates pathFile at mode 0644 when
+// absent; uses symlink-preserving O_APPEND / EvalSymlinks→O_TRUNC when present.
+func ensureEnvBlock(pathFile string, stderr io.Writer) (changed bool, err error) {
+	desired := buildEnvBlock()
 	content, readErr := os.ReadFile(pathFile)
 	if readErr != nil {
 		if !errors.Is(readErr, os.ErrNotExist) {
@@ -557,8 +649,18 @@ func ensurePathBlock(pathFile string, stderr io.Writer) (changed bool, err error
 		return true, nil
 	}
 
-	m, ok, _ := findBlockWith(content, pathOpenSentinel, pathCloseSentinel)
-	if !ok {
+	newM, newOK, legacyM, legacyOK, pathM, pathOK, _ := locateAllBlocks(content)
+	var existing []blockMatch
+	if newOK {
+		existing = append(existing, newM)
+	}
+	if legacyOK {
+		existing = append(existing, legacyM)
+	}
+	if pathOK {
+		existing = append(existing, pathM)
+	}
+	if len(existing) == 0 {
 		block := desired
 		if len(content) > 0 && content[len(content)-1] != '\n' {
 			block = append([]byte("\n"), block...)
@@ -580,10 +682,7 @@ func ensurePathBlock(pathFile string, stderr io.Writer) (changed bool, err error
 		return true, nil
 	}
 
-	merged := make([]byte, 0, len(content)-(m.end-m.start)+len(desired))
-	merged = append(merged, content[:m.start]...)
-	merged = append(merged, desired...)
-	merged = append(merged, content[m.end:]...)
+	merged := spliceBlockMatches(content, desired, existing)
 	if bytes.Equal(merged, content) {
 		return false, nil
 	}
@@ -660,50 +759,11 @@ func appendBlock(rcPath string, content, block []byte, stdout, stderr io.Writer)
 	return nil
 }
 
-// rewriteBlocks performs an in-place rewrite: it splices out every existing shll
-// block (new and/or legacy) and inserts the merged block at the position of the
-// earliest removed block. This is read-modify-write, so the symlink chain is
-// resolved before an O_TRUNC write to the real file (EvalSymlinks→O_TRUNC) — the
-// same strategy uninstall uses. When the resulting content is byte-identical to
-// the original (the desired eval-only block already the sole new-sentinel block),
-// the file is left untouched and a no-op message is emitted (idempotency).
-func rewriteBlocks(rcPath string, content, block []byte, newM blockMatch, newOK bool, legacyM blockMatch, legacyOK bool, pathChanged bool, stdout, stderr io.Writer) error {
-	// Determine the insertion anchor (earliest existing block start) and splice out
-	// all existing block ranges. Ranges never overlap (distinct sentinels), so we
-	// remove from the later range first to keep indices valid.
-	insertAt := -1
-	type rng struct{ start, end int }
-	var ranges []rng
-	if newOK {
-		ranges = append(ranges, rng{newM.start, newM.end})
-	}
-	if legacyOK {
-		ranges = append(ranges, rng{legacyM.start, legacyM.end})
-	}
-	for _, r := range ranges {
-		if insertAt == -1 || r.start < insertAt {
-			insertAt = r.start
-		}
-	}
-	// Remove ranges in descending start order so earlier indices stay valid.
-	if len(ranges) == 2 && ranges[0].start > ranges[1].start {
-		ranges[0], ranges[1] = ranges[1], ranges[0]
-	}
-	work := content
-	for i := len(ranges) - 1; i >= 0; i-- {
-		r := ranges[i]
-		spliced := make([]byte, 0, len(work)-(r.end-r.start))
-		spliced = append(spliced, work[:r.start]...)
-		spliced = append(spliced, work[r.end:]...)
-		work = spliced
-	}
-	// insertAt now indexes into `work` (removals at >= insertAt shift only content
-	// after the anchor, so the anchor index itself is unchanged).
-	merged := make([]byte, 0, len(work)+len(block))
-	merged = append(merged, work[:insertAt]...)
-	merged = append(merged, block...)
-	merged = append(merged, work[insertAt:]...)
-
+// rewriteBlockMatches performs an in-place rewrite: it splices out every
+// existing shll block (active and/or legacy) and inserts replacement at the
+// earliest removed block's position, preserving symlinks via EvalSymlinks→O_TRUNC.
+func rewriteBlockMatches(rcPath string, content, block []byte, existing []blockMatch, pathChanged bool, stdout, stderr io.Writer) error {
+	merged := spliceBlockMatches(content, block, existing)
 	if bytes.Equal(merged, content) {
 		if !pathChanged {
 			fmt.Fprintf(stderr, "shll setup shell: already installed in %s (no changes).\n", rcPath)
@@ -720,14 +780,10 @@ func rewriteBlocks(rcPath string, content, block []byte, newM blockMatch, newOK 
 	return nil
 }
 
-// runShellSetupPrint implements --print mode. Resolves shell + rc file the
-// same way as default, still errors on missing rc file (the user may be
-// debugging exactly that), then prints the exact managed block(s) to stdout
-// with no surrounding messages. It modifies NO file.
-//
-// With --rc-file, prints only the 1-line `# >>> shll >>>` eval block that would
-// be written to that file; without --rc-file, prints both the `# >>> shll path >>>`
-// block and the `# >>> shll >>>` eval block.
+// runShellSetupPrint implements --print mode. Without --rc-file, prints the
+// login/env block (when distinct from rcPath) followed by the interactive block.
+// With --rc-file (or when pathFile == rcPath, e.g. macOS ~/.bash_profile),
+// prints only the interactive `# >>> shll >>>` block.
 func runShellSetupPrint(shell, rcPath string, userProvidedPath bool, stdout, stderr io.Writer) error {
 	if _, err := os.Stat(rcPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -737,9 +793,12 @@ func runShellSetupPrint(shell, rcPath string, userProvidedPath bool, stdout, std
 		return errSilent
 	}
 	if !userProvidedPath {
-		if _, err := stdout.Write(buildPathBlock()); err != nil {
-			fmt.Fprintf(stderr, "shll setup shell: write stdout: %v\n", err)
-			return errSilent
+		pathFile := resolvePathFileFromDir(shell, filepath.Dir(rcPath))
+		if filepath.Clean(pathFile) != filepath.Clean(rcPath) {
+			if _, err := stdout.Write(buildEnvBlock()); err != nil {
+				fmt.Fprintf(stderr, "shll setup shell: write stdout: %v\n", err)
+				return errSilent
+			}
 		}
 	}
 	if _, err := stdout.Write(buildBlock(shell)); err != nil {

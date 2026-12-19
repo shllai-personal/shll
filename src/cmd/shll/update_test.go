@@ -434,8 +434,11 @@ func TestUpdate_UnknownTargetsAndDryRun(t *testing.T) {
 	if !strings.Contains(stdout.String(), "download wt-linux-amd64.tar.gz (0.5.0)") {
 		t.Errorf("dry-run preview missing wt download:\n%s", stdout.String())
 	}
-	if _, err := os.Stat(home); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("dry-run must not create %s", home)
+	if _, err := os.Stat(filepath.Join(home, "libexec")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dry-run must not create %s/libexec", home)
+	}
+	if _, err := os.Stat(filepath.Join(home, "bin")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dry-run must not create %s/bin", home)
 	}
 }
 
@@ -942,34 +945,59 @@ func TestUpdate_MigratedRcEvalResolvesShllAndXkInRealShell(t *testing.T) {
 				t.Fatal(err)
 			}
 			var stdout, stderr bytes.Buffer
-			if err := runShellSetupDefault(shell, rcPath, false, &stdout, &stderr); err != nil {
-				t.Fatalf("runShellSetupDefault(%s) err = %v, stderr=%q", shell, err, stderr.String())
+			setupEnv := envFunc(map[string]string{
+				"HOME":               dir,
+				"ZDOTDIR":            dir,
+				releases.EnvShllHome: home,
+			})
+			if err := runShellSetupDefaultWithEnv(setupEnv, shell, rcPath, false, &stdout, &stderr); err != nil {
+				t.Fatalf("runShellSetupDefaultWithEnv(%s) err = %v, stderr=%q", shell, err, stderr.String())
 			}
 
-			script := ". " + rcPath + " && command -v shll && command -v xk"
-			args := []string{"-c", script}
-			if shell == "bash" {
-				// Login bash reads ~/.profile before ~/.bashrc; zsh always reads ~/.zshenv.
-				args = []string{"-l", "-c", script}
+			// Drop a mock env.d/hexokit.sh and verify `<shll-home>/env` sources it
+			// cleanly in both non-login and login invocations.
+			envD := filepath.Join(home, "env.d")
+			if err := os.MkdirAll(envD, 0o755); err != nil {
+				t.Fatal(err)
 			}
-			cmd := exec.Command(shellBin, args...)
-			cmd.Env = []string{
-				"HOME=" + dir,
-				"SHLL_HOME=" + home,
-				"PATH=/usr/bin:/bin",
+			if err := os.WriteFile(filepath.Join(envD, "hexokit.sh"), []byte("export SHLL_ENV_D_LOADED=1\n"), 0o644); err != nil {
+				t.Fatal(err)
 			}
-			var shOut, shErr bytes.Buffer
-			cmd.Stdout = &shOut
-			cmd.Stderr = &shErr
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("%s eval failed: %v\nstdout:\n%s\nstderr:\n%s", shell, err, shOut.String(), shErr.String())
+
+			// Non-login shell sourcing the rc file directly (mirrors `exec $SHELL`,
+			// `source ~/.bashrc`, and desktop terminals) must resolve shll, xk, and
+			// env.d exports from a minimal PATH with zero stderr.
+			script := ". " + rcPath + " && command -v shll && command -v xk && printf '%s\\n' \"$SHLL_ENV_D_LOADED\""
+			modes := []struct {
+				name string
+				args []string
+			}{
+				{name: "non-login", args: []string{"-c", script}},
+				{name: "login", args: []string{"-l", "-c", "command -v shll && command -v xk && printf '%s\\n' \"$SHLL_ENV_D_LOADED\""}},
 			}
-			if shErr.Len() != 0 {
-				t.Fatalf("%s stderr not empty (chicken-and-egg failure?): %q", shell, shErr.String())
-			}
-			lines := strings.Split(strings.TrimSpace(shOut.String()), "\n")
-			if len(lines) != 2 || lines[0] != fakeShll || lines[1] != fakeXk {
-				t.Fatalf("%s resolved binaries = %q, want [%q, %q]", shell, lines, fakeShll, fakeXk)
+			for _, mode := range modes {
+				t.Run(mode.name, func(t *testing.T) {
+					cmd := exec.Command(shellBin, mode.args...)
+					cmd.Env = []string{
+						"HOME=" + dir,
+						"ZDOTDIR=" + dir,
+						"SHLL_HOME=" + home,
+						"PATH=/usr/bin:/bin",
+					}
+					var shOut, shErr bytes.Buffer
+					cmd.Stdout = &shOut
+					cmd.Stderr = &shErr
+					if err := cmd.Run(); err != nil {
+						t.Fatalf("%s (%s) eval failed: %v\nstdout:\n%s\nstderr:\n%s", shell, mode.name, err, shOut.String(), shErr.String())
+					}
+					if shErr.Len() != 0 {
+						t.Fatalf("%s (%s) stderr not empty (chicken-and-egg failure?): %q", shell, mode.name, shErr.String())
+					}
+					lines := strings.Split(strings.TrimSpace(shOut.String()), "\n")
+					if len(lines) != 3 || lines[0] != fakeShll || lines[1] != fakeXk || lines[2] != "1" {
+						t.Fatalf("%s (%s) resolved = %q, want [%q, %q, \"1\"]", shell, mode.name, lines, fakeShll, fakeXk)
+					}
+				})
 			}
 		})
 	}

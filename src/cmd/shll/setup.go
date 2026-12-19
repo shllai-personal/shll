@@ -57,13 +57,18 @@ Subcommands:
 // setupShellLong is the full help for `shll setup shell` — the shell-setup
 // surface under its new spelling (the hidden `shll shell-setup` keeps a
 // one-line rename pointer instead).
-const setupShellLong = `Wire shll into your shell with two minimal 1-line sentinel blocks:
+const setupShellLong = `Wire shll into your shell via a managed env file (` + "`<shll-home>/env`" + `) and one
+sentinel block (` + "`# >>> shll >>>`" + `):
 
-  1. ` + "`# >>> shll path >>>`" + ` in ` + "`~/.zshenv`" + ` (zsh) or ` + "`~/.profile`" + ` / ` + "`~/.bash_profile`" + `
-     (bash) — prepends shll's bin directory to PATH for login and non-interactive
-     shells (created if absent; symlink-preserving when present).
-  2. ` + "`# >>> shll >>>`" + ` in ` + "`~/.zshrc`" + ` / ` + "`~/.bashrc`" + ` — holds only
-     ` + "`eval \"$(shll shell-init <shell>)\"`" + ` for interactive shells.
+  1. ` + "`<shll-home>/env`" + ` — managed POSIX file that prepends shll's bin directory
+     to PATH and loads HexoKit's drop-in (` + "`<shll-home>/env.d/hexokit.sh`" + `) when
+     present.
+  2. Login/env file (` + "`~/.zshenv`" + ` for zsh; ` + "`~/.profile`" + ` / ` + "`~/.bash_profile`" + ` /
+     ` + "`~/.bash_login`" + ` for bash when distinct from the rc file) — 1-line
+     ` + "`# >>> shll >>>`" + ` block sourcing ` + "`<shll-home>/env`" + `.
+  3. Interactive rc file (` + "`~/.zshrc`" + ` / ` + "`~/.bashrc`" + ` / macOS ` + "`~/.bash_profile`" + `) —
+     ` + "`# >>> shll >>>`" + ` block sourcing ` + "`<shll-home>/env`" + ` and running
+     ` + "`eval \"$(shll shell-init <shell>)\"`" + `.
 
 Idempotent — re-running is a no-op when both blocks are up to date, migrates
 older verbose or legacy sentinel blocks in place, and adopts a bare top-level
