@@ -13,10 +13,11 @@ import (
 // load-bearing (findBlock/uninstall match them literally), so they live in one
 // place here mirroring the source constants.
 var (
-	tNewBlockZsh      = openSentinel + "\n" + shllPathLine + "\neval \"$(shll shell-init zsh)\"\n" + closeSentinel + "\n"
-	tNewBlockBash     = openSentinel + "\n" + shllPathLine + "\neval \"$(shll shell-init bash)\"\n" + closeSentinel + "\n"
+	tNewBlockZsh      = openSentinel + "\n" + shllEnvSourceLine + "\neval \"$(shll shell-init zsh)\"\n" + closeSentinel + "\n"
+	tNewBlockBash     = openSentinel + "\n" + shllEnvSourceLine + "\neval \"$(shll shell-init bash)\"\n" + closeSentinel + "\n"
 	tEvalOnlyBlockZsh = openSentinel + "\neval \"$(shll shell-init zsh)\"\n" + closeSentinel + "\n"
-	tPathBlock        = pathOpenSentinel + "\n" + shllPathLine + "\n" + pathCloseSentinel + "\n"
+	tPathBlock        = openSentinel + "\n" + shllEnvSourceLine + "\n" + closeSentinel + "\n"
+	tLegacyPathBlock  = pathOpenSentinel + "\n" + shllPathLine + "\n" + pathCloseSentinel + "\n"
 	tLegacyBlockZsh = "# >>> shll shell-init >>>\neval \"$(shll shell-init zsh)\"\n# <<< shll shell-init <<<\n"
 	// tVerboseBlockZsh mimics the pre-S2 8-line `# >>> shll >>>` block containing
 	// `_shll_bin` + `_rk_shims` PATH surgery ahead of eval.
@@ -55,6 +56,9 @@ func envFunc(env map[string]string) func(string) string {
 // and executes with the provided argv. Returns (stdout, stderr, error).
 func runShellSetupCmd(t *testing.T, argv []string) (string, string, error) {
 	t.Helper()
+	if os.Getenv("SHLL_HOME") == "" {
+		t.Setenv("SHLL_HOME", filepath.Join(t.TempDir(), "shll-home"))
+	}
 	cmd := newShellSetupCmd()
 	var stdout, stderr bytes.Buffer
 	cmd.SetOut(&stdout)
@@ -217,6 +221,14 @@ func TestInstall_AppendsBlockWhenAbsent(t *testing.T) {
 }
 
 func TestInstall_Idempotent(t *testing.T) {
+	shllHome := filepath.Join(t.TempDir(), "shll-home")
+	if err := os.MkdirAll(shllHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shllHome, "env"), []byte(shllEnvFileContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHLL_HOME", shllHome)
 	original := "export FOO=bar\n" + tNewBlockZsh
 	rc := makeRC(t, original)
 	_, stderr, err := runShellSetupCmd(t, []string{"--rc-file", rc, "zsh"})
@@ -832,9 +844,9 @@ func TestFindBlockWith_ExactEvalAndPathLinePredicates(t *testing.T) {
 	}
 
 	pathBlock := []byte(tPathBlock)
-	pm, ok, partial := findBlockWith(pathBlock, pathOpenSentinel, pathCloseSentinel)
+	pm, ok, partial := findBlockWith(pathBlock, openSentinel, closeSentinel)
 	if !ok || partial || !pm.hasPathLine {
-		t.Fatalf("canonical path block = (m=%+v, ok=%v, partial=%v), want ok=true, hasPathLine=true", pm, ok, partial)
+		t.Fatalf("canonical env block = (m=%+v, ok=%v, partial=%v), want ok=true, hasPathLine=true", pm, ok, partial)
 	}
 }
 
@@ -913,7 +925,11 @@ func TestSplitWiring_MigratesVerboseZshrcInPlaceAndUpdatesWiringFact(t *testing.
 	if err := os.WriteFile(zshrc, []byte("export FOO=bar\n"+tVerboseBlockZsh+"export BAZ=qux\n"), 0o644); err != nil {
 		t.Fatalf("write zshrc: %v", err)
 	}
-	env := envFunc(map[string]string{"HOME": dir, "SHELL": "/bin/zsh"})
+	env := envFunc(map[string]string{
+		"HOME":      dir,
+		"SHELL":     "/bin/zsh",
+		"SHLL_HOME": filepath.Join(dir, "shll-home"),
+	})
 
 	// Before migration: resolveWiringFact flags outdatedWiring=true so
 	// `shll update`'s ensureUpdateShellWiring migrates automatically.
@@ -923,8 +939,11 @@ func TestSplitWiring_MigratesVerboseZshrcInPlaceAndUpdatesWiringFact(t *testing.
 	}
 
 	var stdout, stderr bytes.Buffer
-	if err := runShellSetupDefault("zsh", zshrc, false, &stdout, &stderr); err != nil {
-		t.Fatalf("runShellSetupDefault err = %v, stderr=%q", err, stderr.String())
+	if err := runShellSetupDefaultWithEnv(env, "zsh", zshrc, false, &stdout, &stderr); err != nil {
+		t.Fatalf("runShellSetupDefaultWithEnv err = %v, stderr=%q", err, stderr.String())
+	}
+	if got := string(mustRead(t, filepath.Join(dir, "shll-home", "env"))); got != shllEnvFileContent {
+		t.Fatalf("shll/env = %q, want %q", got, shllEnvFileContent)
 	}
 	if got := string(mustRead(t, zshenv)); got != tPathBlock {
 		t.Fatalf(".zshenv = %q, want %q", got, tPathBlock)
@@ -1063,7 +1082,7 @@ func TestSplitWiring_BashProfileSelectionAndUninstall(t *testing.T) {
 		}
 	})
 
-	t.Run("eval-only bash block is flagged outdated even when .profile has PATH block", func(t *testing.T) {
+	t.Run("eval-only bash block and legacy shll path block auto-migrate to shll/env", func(t *testing.T) {
 		setOsGoos(t, "linux")
 		dir := t.TempDir()
 		bashrc := filepath.Join(dir, ".bashrc")
@@ -1072,20 +1091,30 @@ func TestSplitWiring_BashProfileSelectionAndUninstall(t *testing.T) {
 		if err := os.WriteFile(bashrc, []byte("# bashrc\n"+oldEvalOnly), 0o644); err != nil {
 			t.Fatalf("write bashrc: %v", err)
 		}
-		if err := os.WriteFile(profile, []byte(tPathBlock), 0o644); err != nil {
+		if err := os.WriteFile(profile, []byte(tLegacyPathBlock), 0o644); err != nil {
 			t.Fatalf("write profile: %v", err)
 		}
-		env := envFunc(map[string]string{"HOME": dir, "SHELL": "/bin/bash"})
+		env := envFunc(map[string]string{
+			"HOME":      dir,
+			"SHELL":     "/bin/bash",
+			"SHLL_HOME": filepath.Join(dir, "shll-home"),
+		})
 		wBefore := resolveWiringFact(env)
 		if wBefore.wired || !wBefore.outdatedWiring || wBefore.corrupt {
 			t.Fatalf("before upgrade wiringFact = %+v, want wired=false, outdatedWiring=true", wBefore)
 		}
 		var stdout, stderr bytes.Buffer
-		if err := runShellSetupDefault("bash", bashrc, false, &stdout, &stderr); err != nil {
-			t.Fatalf("runShellSetupDefault err = %v, stderr=%q", err, stderr.String())
+		if err := runShellSetupDefaultWithEnv(env, "bash", bashrc, false, &stdout, &stderr); err != nil {
+			t.Fatalf("runShellSetupDefaultWithEnv err = %v, stderr=%q", err, stderr.String())
+		}
+		if got := string(mustRead(t, profile)); got != tPathBlock {
+			t.Fatalf(".profile after upgrade = %q, want %q", got, tPathBlock)
 		}
 		if got := string(mustRead(t, bashrc)); got != "# bashrc\n"+tNewBlockBash {
 			t.Fatalf(".bashrc after upgrade = %q, want %q", got, "# bashrc\n"+tNewBlockBash)
+		}
+		if got := string(mustRead(t, filepath.Join(dir, "shll-home", "env"))); got != shllEnvFileContent {
+			t.Fatalf("shll/env = %q, want %q", got, shllEnvFileContent)
 		}
 		wAfter := resolveWiringFact(env)
 		if !wAfter.wired || wAfter.outdatedWiring || wAfter.corrupt {
@@ -1093,29 +1122,38 @@ func TestSplitWiring_BashProfileSelectionAndUninstall(t *testing.T) {
 		}
 	})
 
-	t.Run("darwin bash coexists PATH and eval blocks in .bash_profile", func(t *testing.T) {
+	t.Run("darwin bash writes a single shll block in .bash_profile and strips legacy shll path block", func(t *testing.T) {
 		setOsGoos(t, "darwin")
 		dir := t.TempDir()
 		bashProfile := filepath.Join(dir, ".bash_profile")
-		if err := os.WriteFile(bashProfile, []byte("# mac\n"), 0o644); err != nil {
+		if err := os.WriteFile(bashProfile, []byte("# mac\n"+tLegacyPathBlock), 0o644); err != nil {
 			t.Fatalf("write bash_profile: %v", err)
 		}
 		t.Setenv("HOME", dir)
 		t.Setenv("SHELL", "/bin/bash")
+		t.Setenv("SHLL_HOME", filepath.Join(dir, "shll-home"))
 
 		if _, stderr, err := runShellSetupCmd(t, []string{"bash"}); err != nil {
 			t.Fatalf("err = %v, stderr=%q", err, stderr)
 		}
-		want := "# mac\n" + tPathBlock + tNewBlockBash
+		want := "# mac\n" + tNewBlockBash
 		if got := string(mustRead(t, bashProfile)); got != want {
 			t.Fatalf(".bash_profile = %q, want %q", got, want)
+		}
+		// --print on darwin bash emits only the single interactive block (no duplicate).
+		stdout, _, err := runShellSetupCmd(t, []string{"--print", "bash"})
+		if err != nil {
+			t.Fatalf("--print err = %v", err)
+		}
+		if stdout != tNewBlockBash {
+			t.Fatalf("darwin --print = %q, want %q", stdout, tNewBlockBash)
 		}
 		// Re-run is a no-op.
 		_, stderr, err := runShellSetupCmd(t, []string{"bash"})
 		if err != nil || !strings.Contains(stderr, "already installed") {
 			t.Fatalf("re-run = (err=%v, stderr=%q), want no-op", err, stderr)
 		}
-		// Uninstall cleans both blocks.
+		// Uninstall cleans the block.
 		if _, stderr, err := runShellSetupCmd(t, []string{"--uninstall", "bash"}); err != nil {
 			t.Fatalf("uninstall err = %v, stderr=%q", err, stderr)
 		}

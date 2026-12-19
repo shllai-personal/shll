@@ -157,7 +157,13 @@ func writeWiredRC(t *testing.T) string {
 	t.Helper()
 	installTmuxPathFake(t, "/usr/bin/tmux")
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, ".zshenv"), buildPathBlock(), 0o644); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "shll-home"), 0o755); err != nil {
+		t.Fatalf("mkdir shll-home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "shll-home", "env"), []byte(shllEnvFileContent), 0o644); err != nil {
+		t.Fatalf("write shll/env: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".zshenv"), buildEnvBlock(), 0o644); err != nil {
 		t.Fatalf("write zshenv: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".zshrc"), []byte("export FOO=bar\n"+tNewBlockZsh), 0o644); err != nil {
@@ -602,7 +608,13 @@ func TestDoctor_InstalledUntrustedWarns(t *testing.T) {
 	})
 	installFakeRunner(t, f)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, ".zshenv"), buildPathBlock(), 0o644); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "shll-home"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "shll-home", "env"), []byte(shllEnvFileContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".zshenv"), buildEnvBlock(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".zshrc"), []byte("export FOO=bar\n"+tNewBlockZsh), 0o644); err != nil {
@@ -726,7 +738,13 @@ func TestDoctor_UntrustedJSONWarn(t *testing.T) {
 	f := doctorFakeTrust(nil, trustState{available: true, tapTrusted: false})
 	installFakeRunner(t, f)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, ".zshenv"), buildPathBlock(), 0o644); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "shll-home"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "shll-home", "env"), []byte(shllEnvFileContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".zshenv"), buildEnvBlock(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".zshrc"), []byte("export FOO=bar\n"+tNewBlockZsh), 0o644); err != nil {

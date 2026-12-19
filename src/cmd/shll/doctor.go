@@ -252,25 +252,35 @@ func resolveWiringFact(env func(string) string) wiringFact {
 		// so this is a plain "not wired" rather than the unresolvable-shell case.
 		return wiringFact{shellResolved: true, wired: false, shell: shell, rcPath: rcPath}
 	}
-	m, newOK, _, legacyOK, partial := locateBlock(content)
+	m, newOK, _, legacyOK, _, rcLegacyPathOK, partial := locateAllBlocks(content)
 	if partial {
 		// Open-without-close sentinel — shell setup would refuse to modify it, so
 		// "not wired, run shll setup shell" would send the user down a dead end.
 		return wiringFact{shellResolved: true, corrupt: true, shell: shell, rcPath: rcPath}
 	}
-	pathFile := resolvePathFileFromDir(shell, filepath.Dir(rcPath))
-	var pathWired, pathPresent bool
-	if pathContent, pErr := os.ReadFile(pathFile); pErr == nil {
-		pm, pok, pPartial := findBlockWith(pathContent, pathOpenSentinel, pathCloseSentinel)
-		if pPartial {
-			return wiringFact{shellResolved: true, corrupt: true, shell: shell, rcPath: pathFile}
+	envFileWired := false
+	if envPath, envErr := shllEnvPath(env); envErr == nil {
+		if envBytes, rErr := os.ReadFile(envPath); rErr == nil && string(envBytes) == shllEnvFileContent {
+			envFileWired = true
 		}
-		pathPresent = pok
-		pathWired = pok && pm.hasPathLine
 	}
-	wired := newOK && !legacyOK && m.exactEval && pathWired
+	pathFile := resolvePathFileFromDir(shell, filepath.Dir(rcPath))
+	pathWired := true
+	var pathPresent bool
+	if filepath.Clean(pathFile) != filepath.Clean(rcPath) {
+		pathWired = false
+		if pathContent, pErr := os.ReadFile(pathFile); pErr == nil {
+			pm, pok, _, pLegacyOK, _, pLegacyPathOK, pPartial := locateAllBlocks(pathContent)
+			if pPartial {
+				return wiringFact{shellResolved: true, corrupt: true, shell: shell, rcPath: pathFile}
+			}
+			pathPresent = pok || pLegacyOK || pLegacyPathOK
+			pathWired = pok && !pLegacyOK && !pLegacyPathOK && pm.hasPathLine
+		}
+	}
+	wired := envFileWired && newOK && !legacyOK && !rcLegacyPathOK && m.exactEval && pathWired
 	_, _, hasBareEval := findBareEvalLine(content)
-	outdated := !wired && (newOK || legacyOK || hasBareEval || pathPresent)
+	outdated := !wired && (newOK || legacyOK || rcLegacyPathOK || hasBareEval || pathPresent)
 	return wiringFact{
 		shellResolved:  true,
 		wired:          wired,

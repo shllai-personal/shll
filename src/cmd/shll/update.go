@@ -697,7 +697,7 @@ func ensureUpdateShellWiring(env func(string) string, home string, stdout, stder
 			fmt.Fprintf(stderr, updateShellSetupCorruptFmt+"\n", w.rcPath)
 			return []string{fmt.Sprintf(updateShellSetupCmdNudgeFmt, glyph, shllCmd, binDir)}
 		default:
-			if err := runShellSetupDefault(w.shell, w.rcPath, false, stdout, stderr); err != nil {
+			if err := runShellSetupDefaultWithEnv(env, w.shell, w.rcPath, false, stdout, stderr); err != nil {
 				var ec *errExitCode
 				if errors.As(err, &ec) && ec.msg != "" {
 					fmt.Fprintln(stderr, ec.msg)

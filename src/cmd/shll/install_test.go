@@ -40,14 +40,20 @@ func installEnvDir(t *testing.T, shell, rcContent string) (func(string) string, 
 
 func installWiredEnv(t *testing.T) func(string) string {
 	t.Helper()
-	env, _ := installEnvDir(t, "/bin/zsh", "export FOO=bar\n"+tNewBlockZsh)
+	env, _ := installWiredEnvDir(t)
 	return env
 }
 
 func installWiredEnvDir(t *testing.T) (func(string) string, string) {
 	t.Helper()
 	env, dir := installEnvDir(t, "/bin/zsh", "export FOO=bar\n"+tNewBlockZsh)
-	if err := os.WriteFile(filepath.Join(dir, ".zshenv"), buildPathBlock(), 0o644); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "shll-home"), 0o755); err != nil {
+		t.Fatalf("mkdir shll-home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "shll-home", "env"), []byte(shllEnvFileContent), 0o644); err != nil {
+		t.Fatalf("write shll/env: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".zshenv"), buildEnvBlock(), 0o644); err != nil {
 		t.Fatalf("write zshenv: %v", err)
 	}
 	return env, dir

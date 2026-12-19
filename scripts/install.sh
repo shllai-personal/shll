@@ -74,19 +74,21 @@ ensure_path() {
         *":${bin_dir}:"*) ;;
         *) PATH="${bin_dir}${PATH:+:${PATH}}" ;;
     esac
-    rk_shims="${XDG_DATA_HOME:-$HOME/.local/share}/rk/shims"
-    case ":${PATH}:" in
-        ":${rk_shims}:"*) ;;
-        *":${rk_shims}:"*)
-            _p=":${PATH}:"
-            _pre="${_p%%:${rk_shims}:*}"
-            _post="${_p#*:${rk_shims}:}"
-            _pre="${_pre#:}"
-            _post="${_post%:}"
-            _rest="${_pre}${_pre:+${_post:+:}}${_post}"
-            PATH="${rk_shims}${_rest:+:${_rest}}"
-            ;;
-    esac
+    for _shims in "${XDG_DATA_HOME:-$HOME/.local/share}/rk/shims" "${XDG_DATA_HOME:-$HOME/.local/share}/hexokit/shims"; do
+        case ":${PATH}:" in
+            ":${_shims}:"*) ;;
+            *":${_shims}:"*)
+                _p=":${PATH}:"
+                _pre="${_p%%:${_shims}:*}"
+                _post="${_p#*:${_shims}:}"
+                _pre="${_pre#:}"
+                _post="${_post%:}"
+                _rest="${_pre}${_pre:+${_post:+:}}${_post}"
+                PATH="${_shims}${_rest:+:${_rest}}"
+                ;;
+        esac
+    done
+    unset _shims
     _extra="${SHLL_EXTRA_PATH-/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin}"
     if [ -n "${HOME-}" ]; then
         _extra="${HOME}/.local/bin${_extra:+:${_extra}}"

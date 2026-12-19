@@ -396,7 +396,7 @@ func runPostInstallSetup(ctx context.Context, env func(string) string, stdout, s
 	default:
 		shell, err := resolveShell(nil, env)
 		if err == nil {
-			err = runShellSetupDefault(shell, resolveRcFile(shell, env), false, stdout, stderr)
+			err = runShellSetupDefaultWithEnv(env, shell, resolveRcFile(shell, env), false, stdout, stderr)
 		}
 		if err != nil {
 			var ec *errExitCode

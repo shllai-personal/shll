@@ -434,8 +434,11 @@ func TestUpdate_UnknownTargetsAndDryRun(t *testing.T) {
 	if !strings.Contains(stdout.String(), "download wt-linux-amd64.tar.gz (0.5.0)") {
 		t.Errorf("dry-run preview missing wt download:\n%s", stdout.String())
 	}
-	if _, err := os.Stat(home); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("dry-run must not create %s", home)
+	if _, err := os.Stat(filepath.Join(home, "libexec")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dry-run must not create %s/libexec", home)
+	}
+	if _, err := os.Stat(filepath.Join(home, "bin")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dry-run must not create %s/bin", home)
 	}
 }
 
@@ -942,20 +945,35 @@ func TestUpdate_MigratedRcEvalResolvesShllAndXkInRealShell(t *testing.T) {
 				t.Fatal(err)
 			}
 			var stdout, stderr bytes.Buffer
-			if err := runShellSetupDefault(shell, rcPath, false, &stdout, &stderr); err != nil {
-				t.Fatalf("runShellSetupDefault(%s) err = %v, stderr=%q", shell, err, stderr.String())
+			setupEnv := envFunc(map[string]string{
+				"HOME":               dir,
+				"ZDOTDIR":            dir,
+				releases.EnvShllHome: home,
+			})
+			if err := runShellSetupDefaultWithEnv(setupEnv, shell, rcPath, false, &stdout, &stderr); err != nil {
+				t.Fatalf("runShellSetupDefaultWithEnv(%s) err = %v, stderr=%q", shell, err, stderr.String())
+			}
+
+			// Drop a mock env.d/hexokit.sh and verify `<shll-home>/env` sources it
+			// cleanly in both non-login and login invocations.
+			envD := filepath.Join(home, "env.d")
+			if err := os.MkdirAll(envD, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(envD, "hexokit.sh"), []byte("export SHLL_ENV_D_LOADED=1\n"), 0o644); err != nil {
+				t.Fatal(err)
 			}
 
 			// Non-login shell sourcing the rc file directly (mirrors `exec $SHELL`,
-			// `source ~/.bashrc`, and desktop terminals) must resolve shll and xk
-			// from a minimal PATH with zero stderr — no `-l` login crutch needed.
-			script := ". " + rcPath + " && command -v shll && command -v xk"
+			// `source ~/.bashrc`, and desktop terminals) must resolve shll, xk, and
+			// env.d exports from a minimal PATH with zero stderr.
+			script := ". " + rcPath + " && command -v shll && command -v xk && printf '%s\\n' \"$SHLL_ENV_D_LOADED\""
 			modes := []struct {
 				name string
 				args []string
 			}{
 				{name: "non-login", args: []string{"-c", script}},
-				{name: "login", args: []string{"-l", "-c", "command -v shll && command -v xk"}},
+				{name: "login", args: []string{"-l", "-c", "command -v shll && command -v xk && printf '%s\\n' \"$SHLL_ENV_D_LOADED\""}},
 			}
 			for _, mode := range modes {
 				t.Run(mode.name, func(t *testing.T) {
@@ -976,8 +994,8 @@ func TestUpdate_MigratedRcEvalResolvesShllAndXkInRealShell(t *testing.T) {
 						t.Fatalf("%s (%s) stderr not empty (chicken-and-egg failure?): %q", shell, mode.name, shErr.String())
 					}
 					lines := strings.Split(strings.TrimSpace(shOut.String()), "\n")
-					if len(lines) != 2 || lines[0] != fakeShll || lines[1] != fakeXk {
-						t.Fatalf("%s (%s) resolved binaries = %q, want [%q, %q]", shell, mode.name, lines, fakeShll, fakeXk)
+					if len(lines) != 3 || lines[0] != fakeShll || lines[1] != fakeXk || lines[2] != "1" {
+						t.Fatalf("%s (%s) resolved = %q, want [%q, %q, \"1\"]", shell, mode.name, lines, fakeShll, fakeXk)
 					}
 				})
 			}
