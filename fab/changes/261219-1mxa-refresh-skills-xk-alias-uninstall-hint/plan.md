@@ -91,38 +91,42 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `Tool.Aliases` carries `[]string{"xk"}` on `hexokit`, `resolveToolAlias` resolves `xk` with `isLegacy=false` and `rk`/`run-kit` with `isLegacy=true`, and `resolveTargets`, `skill.go`, `changelog.go`, `version.go`, and `direct.go` all consume the shared helpers
-- [ ] A-002 R2: `agentSkillDescription()` renders `tmux sessions (hexokit/xk/rk/run-kit)`, uses `xk code exec`, carries all existing + new (`gui`, `context`, `cron`, `restore`) triggers in a single `: `-free line ≤ 1024 UTF-8 bytes, and `agentSkillContent` body teaches `shll skill <tool> topics` and points at the `code`, `gui`, `context`, `cron`, `restore`, and `tutorial` topics
-- [ ] A-003 R3: `shll uninstall` prints `agentUnwireHint` (`Before removal, run 'shll setup agent --uninstall' if you want to remove agent skills and hooks.`) in `printRemovalPlan` whenever `shll` or `hexokit` is targeted
-- [ ] A-004 R4: `docs/site/skill.md` accurately documents the Brew-free direct GitHub Release behavior (`install`, `update`, `uninstall`, `setup shell`, Composition patterns, Gotchas), is ≤ 200 lines, and matches `src/cmd/shll/skill/skill.md` byte-for-byte
-- [ ] A-005 R5: `docs/site/standards/skill.md` § `Placement directories` documents `gig skills dirs` for leaf tools (`hexokit`), manual self-contained placement for `shll`, and OpenCode's `.opencode/skills/` vs. `.opencode/commands/` distinction, and matches `src/cmd/shll/standards/skill.md` byte-for-byte
+- [x] A-001 R1: `Tool.Aliases` carries `[]string{"xk"}` on `hexokit`, `resolveToolAlias` resolves `xk` with `isLegacy=false` and `rk`/`run-kit` with `isLegacy=true`, and `resolveTargets`, `skill.go`, `changelog.go`, `version.go`, and `direct.go` all consume the shared helpers
+- [x] A-002 R2: `agentSkillDescription()` renders `tmux sessions (hexokit/xk/rk/run-kit)`, uses `xk code exec`, carries all existing + new (`gui`, `context`, `cron`, `restore`) triggers in a single `: `-free line ≤ 1024 UTF-8 bytes, and `agentSkillContent` body teaches `shll skill <tool> topics` and points at the `code`, `gui`, `context`, `cron`, `restore`, and `tutorial` topics
+- [x] A-003 R3: `shll uninstall` prints `agentUnwireHint` (`Before removal, run 'shll setup agent --uninstall' if you want to remove agent skills and hooks.`) in `printRemovalPlan` whenever `shll` or `hexokit` is targeted
+- [x] A-004 R4: `docs/site/skill.md` accurately documents the Brew-free direct GitHub Release behavior (`install`, `update`, `uninstall`, `setup shell`, Composition patterns, Gotchas), is ≤ 200 lines, and matches `src/cmd/shll/skill/skill.md` byte-for-byte
+- [x] A-005 R5: `docs/site/standards/skill.md` § `Placement directories` documents `gig skills dirs` for leaf tools (`hexokit`), manual self-contained placement for `shll`, and OpenCode's `.opencode/skills/` vs. `.opencode/commands/` distinction, and matches `src/cmd/shll/standards/skill.md` byte-for-byte
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: `shll update xk`, `shll skill xk`, `shll skill xk <topic>`, and `shll changelog xk` resolve to `hexokit` with zero `note: xk is now hexokit` output, while `rk` and `run-kit` preserve their existing legacy notice behavior
-- [ ] A-007 R2: `Roster` descriptions for `hexokit`, `rk-desktop`, and `tu` reflect `xk`, macOS + Linux graphical desktop support, and broadened AI coding CLI tracking respectively
+- [x] A-006 R1: `shll update xk`, `shll skill xk`, `shll skill xk <topic>`, and `shll changelog xk` resolve to `hexokit` with zero `note: xk is now hexokit` output, while `rk` and `run-kit` preserve their existing legacy notice behavior
+- [x] A-007 R2: `Roster` descriptions for `hexokit`, `rk-desktop`, and `tu` reflect `xk`, macOS + Linux graphical desktop support, and broadened AI coding CLI tracking respectively
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: Unit tests exercise `xk` resolution across `resolveTargets`, `writeSkillBundle`, `writeSkillTopic`, `parseChangelogSpecs`, and `probeToolVersion`
-- [ ] A-009 R2: Unit tests in `agent_setup_test.go` pin the ≤ 1024-byte cap, single-line `: `-free invariant, `hexokit/xk/rk/run-kit` clause, `xk code exec`, and all proactive/routing fragments (`gui`, `context`, `cron`, `restore`, `tutorial`, proxy, shadowing, hosted-artifact) plus body pointers
-- [ ] A-010 R3: Unit tests in `uninstall_test.go` verify `agentUnwireHint` appears when `shll` or `hexokit` is in the removal plan and is omitted when neither is present
+- [x] A-008 R1: Unit tests exercise `xk` resolution across `resolveTargets`, `writeSkillBundle`, `writeSkillTopic`, `parseChangelogSpecs`, and `probeToolVersion`
+- [x] A-009 R2: Unit tests in `agent_setup_test.go` pin the ≤ 1024-byte cap, single-line `: `-free invariant, `hexokit/xk/rk/run-kit` clause, `xk code exec`, and all proactive/routing fragments (`gui`, `context`, `cron`, `restore`, `tutorial`, proxy, shadowing, hosted-artifact) plus body pointers
+- [x] A-010 R3: Unit tests in `uninstall_test.go` verify `agentUnwireHint` appears when `shll` or `hexokit` is in the removal plan and is omitted when neither is present
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R1: `validTargets()` and unknown-target error diagnostics continue to list canonical tool names only (do not advertise `xk`, `rk`, or `run-kit`), and `shll update xk hexokit` deduplicates cleanly to a single `hexokit` target with no alias notice
+- [x] A-011 R1: `validTargets()` and unknown-target error diagnostics continue to list canonical tool names only (do not advertise `xk`, `rk`, or `run-kit`), and `shll update xk hexokit` deduplicates cleanly to a single `hexokit` target with no alias notice
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: New helpers and constants (`resolveToolAlias`, `probeNames`, `agentUnwireHint`) follow existing naming, comment, and named-constant conventions (no magic strings)
-- [ ] A-013 No unnecessary duplication: Alias resolution and binary name listing are centralized on `tools.go` helpers reused by `skill.go`, `changelog.go`, `version.go`, `direct.go`, and `agent_setup.go`
-- [ ] A-014 Full test suite passes: `cd src && go test ./...` exits 0 with zero failures
+- [x] A-012 Pattern consistency: New helpers and constants (`resolveToolAlias`, `probeNames`, `agentUnwireHint`) follow existing naming, comment, and named-constant conventions (no magic strings)
+- [x] A-013 No unnecessary duplication: Alias resolution and binary name listing are centralized on `tools.go` helpers reused by `skill.go`, `changelog.go`, `version.go`, `direct.go`, and `agent_setup.go`
+- [x] A-014 Full test suite passes: `cd src && go test ./...` exits 0 with zero failures
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
