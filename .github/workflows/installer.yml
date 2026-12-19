@@ -145,6 +145,39 @@ jobs:
           echo "$out" | grep -q 'shll-managed'    || { echo "::error::expected shll doctor to report tmux as shll-managed"; exit 1; }
           echo "$out" | grep -q 'hexokit_features: option-notify,no-target,no-pty' || { echo "::error::expected hexokit_features in shll doctor"; exit 1; }
 
+      - name: A new bash shell (non-login and login) also resolves shll, rk, and managed tmux
+        run: |
+          rm -f ~/.bashrc ~/.bash_profile ~/.bash_login ~/.profile
+          printf '# fresh user bashrc\nalias ll="ls -l"\n' > ~/.bashrc
+          if [ "$RUNNER_OS" = macOS ]; then
+            printf '# fresh user bash_profile\n' > ~/.bash_profile
+          fi
+          env -i HOME="$HOME" USER="$USER" TERM=dumb SHELL=/bin/bash \
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            GITHUB_TOKEN="${{ github.token }}" \
+            SHLL_RELEASE_BASE_URL="file:///tmp/shll-pr-release" \
+            sh scripts/install.sh --no-agent-setup
+          # Non-login interactive bash (exec $SHELL, desktop terminal) on Linux; login interactive on macOS.
+          if [ "$RUNNER_OS" = macOS ]; then flags=-il; else flags=-i; fi
+          out=$(env -i HOME="$HOME" USER="$USER" TERM=dumb SHELL=/bin/bash \
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            bash $flags -c 'command -v shll rk tmux && tmux -V && shll version' 2>&1 </dev/null)
+          echo "$out"
+          if echo "$out" | grep -q 'command not found'; then
+            echo "::error::bash ($flags) hit 'command not found'"; exit 1
+          fi
+          echo "$out" | grep -q '/shll/bin/shll$' || { echo "::error::bash ($flags) missing shll"; exit 1; }
+          echo "$out" | grep -q '/shll/bin/rk$'   || { echo "::error::bash ($flags) missing rk"; exit 1; }
+          echo "$out" | grep -q '/shll/bin/tmux'  || { echo "::error::bash ($flags) missing managed tmux"; exit 1; }
+          # Non-interactive login bash (bash -lc, systemd, ssh login) resolves via ~/.profile / ~/.bash_profile.
+          out_login=$(env -i HOME="$HOME" USER="$USER" TERM=dumb SHELL=/bin/bash \
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            bash -lc 'command -v shll rk tmux' 2>&1 </dev/null)
+          echo "$out_login"
+          echo "$out_login" | grep -q '/shll/bin/shll$' || { echo "::error::bash -lc missing shll"; exit 1; }
+          echo "$out_login" | grep -q '/shll/bin/rk$'   || { echo "::error::bash -lc missing rk"; exit 1; }
+          echo "$out_login" | grep -q '/shll/bin/tmux'  || { echo "::error::bash -lc missing managed tmux"; exit 1; }
+
   # Debian 12: completely Brew-free, sudo-free, tmux-free container install.
   debian12:
     needs: [build-release-fixtures]
@@ -198,3 +231,32 @@ jobs:
           echo "$out" | grep -q 'shll-managed' || { echo "::error::expected shll doctor to report tmux as shll-managed"; exit 1; }
           echo "$out" | grep -q 'hexokit_features: option-notify,no-target,no-pty' || { echo "::error::expected hexokit_features in shll doctor"; exit 1; }
           if echo "$out" | grep -qx 'tmux 3.3a'; then echo "::error::apt tmux 3.3a"; exit 1; fi
+
+      - name: Bash user (non-login interactive and login) resolves shll, rk, and managed tmux
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          useradd -m -s /bin/bash bashtester
+          su -s /bin/sh bashtester -c '
+            env -i HOME=/home/bashtester USER=bashtester SHELL=/bin/bash TERM=dumb \
+              PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+              GITHUB_TOKEN="$GH_TOKEN" \
+              SHLL_RELEASE_BASE_URL="file:///tmp/shll-pr-release" \
+              sh /tmp/install.sh --no-agent-setup
+          '
+          for flags in "-i" "-l"; do
+            out=$(su -s /bin/sh bashtester -c "
+              env -i HOME=/home/bashtester USER=bashtester SHELL=/bin/bash TERM=dumb \
+                PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+                bash $flags -c 'command -v shll rk tmux && tmux -V'
+            " 2>&1 </dev/null)
+            echo "=== bash $flags ==="
+            echo "$out"
+            if echo "$out" | grep -q 'command not found'; then
+              echo "::error::bash $flags hit 'command not found'"; exit 1
+            fi
+            echo "$out" | grep -q '/home/bashtester/.local/share/shll/bin/shll' || { echo "::error::bash $flags shll missing"; exit 1; }
+            echo "$out" | grep -q '/home/bashtester/.local/share/shll/bin/rk'   || { echo "::error::bash $flags rk missing"; exit 1; }
+            echo "$out" | grep -q '/home/bashtester/.local/share/shll/bin/tmux' || { echo "::error::bash $flags managed tmux missing"; exit 1; }
+            echo "$out" | grep -q 'tmux 3.8a-hk' || { echo "::error::bash $flags expected shllai/tmux"; exit 1; }
+          done

@@ -144,9 +144,22 @@ main() {
         mv -f "$tmpdir/extract/shll" "$shll_home/bin/shll"
     fi
 
-    if [ "$(basename "${SHELL:-}")" = zsh ] && [ ! -e "${ZDOTDIR:-$HOME}/.zshrc" ]; then
-        (: >>"${ZDOTDIR:-$HOME}/.zshrc") 2>/dev/null || true
-    fi
+    case "$(basename "${SHELL:-}")" in
+        zsh)
+            if [ ! -e "${ZDOTDIR:-$HOME}/.zshrc" ]; then
+                (: >>"${ZDOTDIR:-$HOME}/.zshrc") 2>/dev/null || true
+            fi
+            ;;
+        bash)
+            if [ "$os" = darwin ]; then
+                if [ ! -e "$HOME/.bash_profile" ] && [ ! -e "$HOME/.bash_login" ] && [ ! -e "$HOME/.profile" ]; then
+                    (: >>"$HOME/.bash_profile") 2>/dev/null || true
+                fi
+            elif [ ! -e "$HOME/.bashrc" ]; then
+                (: >>"$HOME/.bashrc") 2>/dev/null || true
+            fi
+            ;;
+    esac
 
     ensure_path "$shll_home/bin"
 

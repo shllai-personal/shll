@@ -946,30 +946,40 @@ func TestUpdate_MigratedRcEvalResolvesShllAndXkInRealShell(t *testing.T) {
 				t.Fatalf("runShellSetupDefault(%s) err = %v, stderr=%q", shell, err, stderr.String())
 			}
 
+			// Non-login shell sourcing the rc file directly (mirrors `exec $SHELL`,
+			// `source ~/.bashrc`, and desktop terminals) must resolve shll and xk
+			// from a minimal PATH with zero stderr — no `-l` login crutch needed.
 			script := ". " + rcPath + " && command -v shll && command -v xk"
-			args := []string{"-c", script}
-			if shell == "bash" {
-				// Login bash reads ~/.profile before ~/.bashrc; zsh always reads ~/.zshenv.
-				args = []string{"-l", "-c", script}
+			modes := []struct {
+				name string
+				args []string
+			}{
+				{name: "non-login", args: []string{"-c", script}},
+				{name: "login", args: []string{"-l", "-c", "command -v shll && command -v xk"}},
 			}
-			cmd := exec.Command(shellBin, args...)
-			cmd.Env = []string{
-				"HOME=" + dir,
-				"SHLL_HOME=" + home,
-				"PATH=/usr/bin:/bin",
-			}
-			var shOut, shErr bytes.Buffer
-			cmd.Stdout = &shOut
-			cmd.Stderr = &shErr
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("%s eval failed: %v\nstdout:\n%s\nstderr:\n%s", shell, err, shOut.String(), shErr.String())
-			}
-			if shErr.Len() != 0 {
-				t.Fatalf("%s stderr not empty (chicken-and-egg failure?): %q", shell, shErr.String())
-			}
-			lines := strings.Split(strings.TrimSpace(shOut.String()), "\n")
-			if len(lines) != 2 || lines[0] != fakeShll || lines[1] != fakeXk {
-				t.Fatalf("%s resolved binaries = %q, want [%q, %q]", shell, lines, fakeShll, fakeXk)
+			for _, mode := range modes {
+				t.Run(mode.name, func(t *testing.T) {
+					cmd := exec.Command(shellBin, mode.args...)
+					cmd.Env = []string{
+						"HOME=" + dir,
+						"ZDOTDIR=" + dir,
+						"SHLL_HOME=" + home,
+						"PATH=/usr/bin:/bin",
+					}
+					var shOut, shErr bytes.Buffer
+					cmd.Stdout = &shOut
+					cmd.Stderr = &shErr
+					if err := cmd.Run(); err != nil {
+						t.Fatalf("%s (%s) eval failed: %v\nstdout:\n%s\nstderr:\n%s", shell, mode.name, err, shOut.String(), shErr.String())
+					}
+					if shErr.Len() != 0 {
+						t.Fatalf("%s (%s) stderr not empty (chicken-and-egg failure?): %q", shell, mode.name, shErr.String())
+					}
+					lines := strings.Split(strings.TrimSpace(shOut.String()), "\n")
+					if len(lines) != 2 || lines[0] != fakeShll || lines[1] != fakeXk {
+						t.Fatalf("%s (%s) resolved binaries = %q, want [%q, %q]", shell, mode.name, lines, fakeShll, fakeXk)
+					}
+				})
 			}
 		})
 	}

@@ -383,7 +383,16 @@ func runPostInstallSetup(ctx context.Context, env func(string) string, stdout, s
 		if shellGateOpen {
 			lines = append(lines, fmt.Sprintf(shellSetupNudgeFmt, glyph))
 		}
-	case !shellGateOpen:
+	case !w.shellResolved:
+		fmt.Fprintf(stderr, updateShellSetupUnresolvedFmt+"\n", w.rawShell)
+		if home, err := releases.ManagedHomeWithEnv(env); err == nil {
+			lines = append(lines, fmt.Sprintf(updateExportPathHintFmt, glyph, releases.BinDir(home)))
+		}
+		lines = append(lines, fmt.Sprintf(shellSetupNudgeFmt, glyph))
+	case w.corrupt:
+		fmt.Fprintf(stderr, updateShellSetupCorruptFmt+"\n", w.rcPath)
+		lines = append(lines, fmt.Sprintf(shellSetupNudgeFmt, glyph))
+	case w.wired:
 	default:
 		shell, err := resolveShell(nil, env)
 		if err == nil {

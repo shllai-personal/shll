@@ -57,13 +57,14 @@ Subcommands:
 // setupShellLong is the full help for `shll setup shell` — the shell-setup
 // surface under its new spelling (the hidden `shll shell-setup` keeps a
 // one-line rename pointer instead).
-const setupShellLong = `Wire shll into your shell with two minimal 1-line sentinel blocks:
+const setupShellLong = `Wire shll into your shell with two minimal sentinel blocks:
 
   1. ` + "`# >>> shll path >>>`" + ` in ` + "`~/.zshenv`" + ` (zsh) or ` + "`~/.profile`" + ` / ` + "`~/.bash_profile`" + `
      (bash) — prepends shll's bin directory to PATH for login and non-interactive
      shells (created if absent; symlink-preserving when present).
-  2. ` + "`# >>> shll >>>`" + ` in ` + "`~/.zshrc`" + ` / ` + "`~/.bashrc`" + ` — holds only
-     ` + "`eval \"$(shll shell-init <shell>)\"`" + ` for interactive shells.
+  2. ` + "`# >>> shll >>>`" + ` in ` + "`~/.zshrc`" + ` / ` + "`~/.bashrc`" + ` — ensures shll's bin
+     directory is on PATH for non-login interactive shells, then runs
+     ` + "`eval \"$(shll shell-init <shell>)\"`" + `.
 
 Idempotent — re-running is a no-op when both blocks are up to date, migrates
 older verbose or legacy sentinel blocks in place, and adopts a bare top-level

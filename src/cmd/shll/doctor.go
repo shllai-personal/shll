@@ -209,18 +209,19 @@ func runDoctor(ctx context.Context, jsonOut bool, env func(string) string, stdou
 // unresolved $SHELL value, carried for the explanatory suggestion.
 type wiringFact struct {
 	shellResolved bool
-	// wired is true only when BOTH the interactive rc file holds a canonical
-	// 1-line `# >>> shll >>>` eval block (with no lingering legacy sentinel or
-	// old multi-line PATH surgery) AND the login PATH file (~/.zshenv or
-	// ~/.profile / ~/.bash_profile) holds the canonical `# >>> shll path >>>`
-	// block.
+	// wired is true only when BOTH the interactive rc file holds the canonical
+	// 2-line `# >>> shll >>>` PATH+eval block (with no lingering legacy sentinel
+	// or old multi-line PATH surgery) AND the login PATH file (~/.zshenv or
+	// ~/.profile / ~/.bash_profile / ~/.bash_login) holds the canonical
+	// `# >>> shll path >>>` block.
 	wired bool
 	// outdatedWiring is true when !wired && !corrupt and either file already
-	// contains an older/incomplete shll wiring (a pre-migration verbose
-	// `_shll_bin`/`_rk_shims` `# >>> shll >>>` block, a `# >>> shll >>>` block
-	// missing the companion `# >>> shll path >>>` block, a legacy
-	// `# >>> shll shell-init >>>` block, or a bare top-level
-	// `eval "$(shll shell-init ...)"` line) that needs upgrading.
+	// contains an older/incomplete shll wiring (a pre-migration eval-only
+	// `# >>> shll >>>` block missing shllPathLine, a verbose `_shll_bin`/
+	// `_rk_shims` block, a `# >>> shll >>>` block missing the companion
+	// `# >>> shll path >>>` block, a legacy `# >>> shll shell-init >>>` block,
+	// or a bare top-level `eval "$(shll shell-init ...)"` line) that needs
+	// upgrading.
 	outdatedWiring bool
 	// corrupt is true when either file holds an shll block with an opening
 	// sentinel but no matching close (partial signal). shell setup refuses to

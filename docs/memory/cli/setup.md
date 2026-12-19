@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "`shll setup` — consolidated machine wiring: bare `setup` runs both halves; `setup shell [shell]` writes a 1-line `# >>> shll path >>>` block to `~/.zshenv`/`~/.profile`/`~/.bash_profile` and a 1-line `# >>> shll >>>` eval block to `~/.zshrc`/`~/.bashrc`; `setup agent` places two-tier `shll-toolkit` skills and delegates `hexokit agent teardown`/`setup`. Hidden compat spellings `shell-setup` and `agent-setup`."
+description: "`shll setup` — consolidated machine wiring: bare `setup` runs both halves; `setup shell [shell]` writes a 1-line `# >>> shll path >>>` block to `~/.zshenv`/`~/.profile`/`~/.bash_profile`/`~/.bash_login` and a 2-line `# >>> shll >>>` PATH+eval block to `~/.zshrc`/`~/.bashrc`; `setup agent` places two-tier `shll-toolkit` skills and delegates `hexokit agent teardown`/`setup`. Hidden compat spellings `shell-setup` and `agent-setup`."
 ---
 # cli/setup
 
@@ -47,9 +47,9 @@ shll setup shell --rc-file <path>        # override rc-file derivation entirely
 
 The hidden spellings dispatch identically: `shll shell-setup zsh`, and `shll shell-install zsh` via the carried alias.
 
-The shell wiring is split across two minimal 1-line sentinel blocks (when `--rc-file` is omitted):
+The shell wiring is split across two minimal sentinel blocks (when `--rc-file` is omitted):
 
-1. **`# >>> shll path >>>` / `# <<< shll path <<<`** in `${ZDOTDIR:-$HOME}/.zshenv` (zsh) or `$HOME/.profile` (bash, or `$HOME/.bash_profile` when `$HOME/.bash_profile` exists and does not source `.profile`), auto-created at mode `0644` when absent and symlink-preserving when present:
+1. **`# >>> shll path >>>` / `# <<< shll path <<<`** in `${ZDOTDIR:-$HOME}/.zshenv` (zsh) or `$HOME/.profile` (bash, or the first existing of `$HOME/.bash_profile` / `$HOME/.bash_login` that does not source `.profile`), auto-created at mode `0644` when absent and symlink-preserving when present:
 
 ```sh
 # >>> shll path >>>
@@ -57,15 +57,16 @@ case ":$PATH:" in *":${SHLL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/shll}/bin
 # <<< shll path <<<
 ```
 
-2. **`# >>> shll >>>` / `# <<< shll <<<`** in `${ZDOTDIR:-$HOME}/.zshrc` (zsh) or `$HOME/.bashrc` (Linux bash) / `$HOME/.bash_profile` (macOS bash — where both distinct sentinel blocks coexist cleanly in one file), holding only the interactive eval line:
+2. **`# >>> shll >>>` / `# <<< shll <<<`** in `${ZDOTDIR:-$HOME}/.zshrc` (zsh) or `$HOME/.bashrc` (Linux bash) / `$HOME/.bash_profile` (macOS bash — where both distinct sentinel blocks coexist cleanly in one file), carrying the 1-line PATH guard ahead of the interactive eval line so non-login interactive bash (`exec $SHELL`, `source ~/.bashrc`, desktop terminals), fresh `source ~/.zshrc`, and `--rc-file` installs never hit `shll: command not found`:
 
 ```sh
 # >>> shll >>>
+case ":$PATH:" in *":${SHLL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/shll}/bin:"*) ;; *) export PATH="${SHLL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/shll}/bin:$PATH" ;; esac
 eval "$(shll shell-init <shell>)"
 # <<< shll <<<
 ```
 
-The login PATH file is derived from `filepath.Dir(rcPath)` (`resolvePathFileFromDir`) whenever `--rc-file` is omitted; `--rc-file <path>` stays scoped solely to `<path>` (writes/prints/uninstalls only `<path>`). Partial/unclosed sentinel blocks in either file fail closed with exit 2 and zero file mutations. `--print` emits both blocks when `--rc-file` is omitted and the eval block alone when `--rc-file` is passed. `--uninstall` removes `# >>> shll >>>`, legacy `# >>> shll shell-init >>>`, and `# >>> shll path >>>` across both files (checking both `.profile` and `.bash_profile` for bash). Existing verbose multi-line `# >>> shll >>>` blocks (containing `_shll_bin` / `_rk_shims` or stale `HOMEBREW_REQUIRE_TAP_TRUST`) are rewritten in place to the 1-line eval block while ensuring `# >>> shll path >>>` in the login PATH file.
+The login PATH file is derived from `filepath.Dir(rcPath)` (`resolvePathFileFromDir`) whenever `--rc-file` is omitted; `--rc-file <path>` stays scoped solely to `<path>` (writes/prints/uninstalls only `<path>`). Partial/unclosed sentinel blocks in either file fail closed with exit 2 and zero file mutations. `--print` emits both blocks when `--rc-file` is omitted and the `# >>> shll >>>` block alone when `--rc-file` is passed. `--uninstall` removes `# >>> shll >>>`, legacy `# >>> shll shell-init >>>`, and `# >>> shll path >>>` across both files (checking `.profile`, `.bash_profile`, and `.bash_login` for bash). Existing eval-only 1-line `# >>> shll >>>` blocks (missing `shllPathLine`) and older verbose multi-line `# >>> shll >>>` blocks (containing `_shll_bin` / `_rk_shims` or stale `HOMEBREW_REQUIRE_TAP_TRUST`) are rewritten in place to the canonical 2-line PATH+eval block while ensuring `# >>> shll path >>>` in the login PATH file.
 
 The eval line is the cross-tool composition entry point — see [cli/shell-init](/cli/shell-init.md). `setup shell` exists so the user does not have to know which rc file to paste it into, nor remember to dedupe on re-install.
 

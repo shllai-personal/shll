@@ -25,12 +25,15 @@ var osGoos = runtime.GOOS
 // matching these literally), so they are extracted as named constants per
 // fab/project/code-quality.md (no magic strings).
 //
-// Shell wiring is split across two minimal 1-line sentinel blocks:
+// Shell wiring is split across two minimal sentinel blocks:
 //   - `# >>> shll path >>>` / `# <<< shll path <<<` in ~/.zshenv (zsh) or
-//     ~/.profile / ~/.bash_profile (bash): adds <shll-home>/bin to PATH for
-//     login and non-interactive shells with zero subshells.
-//   - `# >>> shll >>>` / `# <<< shll <<<` in ~/.zshrc / ~/.bashrc: holds only
-//     `eval "$(shll shell-init <shell>)"` for interactive shells.
+//     ~/.profile / ~/.bash_profile / ~/.bash_login (bash): adds
+//     <shll-home>/bin to PATH for login and non-interactive shells with zero
+//     subshells.
+//   - `# >>> shll >>>` / `# <<< shll <<<` in ~/.zshrc / ~/.bashrc: guards
+//     <shll-home>/bin on PATH (so non-login interactive bash, `exec $SHELL`,
+//     `source ~/.bashrc`, and `--rc-file` never hit `shll: command not found`)
+//     and runs `eval "$(shll shell-init <shell>)"`.
 //
 // The legacy `# >>> shll shell-init >>>` pair is recognized only for migration
 // and uninstall of pre-existing blocks.
@@ -171,7 +174,8 @@ func resolveRcFile(shell string, env func(string) string) string {
 // (which is ${ZDOTDIR:-$HOME} for zsh and $HOME for bash):
 //
 //   - zsh:  <dir>/.zshenv
-//   - bash: <dir>/.bash_profile if it exists and does NOT source .profile;
+//   - bash: first existing of <dir>/.bash_profile or <dir>/.bash_login that
+//     does NOT source .profile (matching bash's own login-shell lookup order);
 //     otherwise <dir>/.profile
 //
 // Deriving from filepath.Dir(rcPath) keeps call sites (install, update)
@@ -181,9 +185,16 @@ func resolvePathFileFromDir(shell, dir string) string {
 	case "zsh":
 		return filepath.Join(dir, ".zshenv")
 	case "bash":
-		bashProfile := filepath.Join(dir, ".bash_profile")
-		if content, err := os.ReadFile(bashProfile); err == nil && !sourcesDotProfile(content) {
-			return bashProfile
+		for _, name := range []string{".bash_profile", ".bash_login"} {
+			candidate := filepath.Join(dir, name)
+			content, err := os.ReadFile(candidate)
+			if err != nil {
+				continue
+			}
+			if !sourcesDotProfile(content) {
+				return candidate
+			}
+			return filepath.Join(dir, ".profile")
 		}
 		return filepath.Join(dir, ".profile")
 	}
@@ -224,6 +235,7 @@ func bashPathCandidateFiles(dir string) []string {
 	return []string{
 		filepath.Join(dir, ".profile"),
 		filepath.Join(dir, ".bash_profile"),
+		filepath.Join(dir, ".bash_login"),
 	}
 }
 
@@ -260,16 +272,19 @@ func buildPathBlock() []byte {
 }
 
 // wantLines computes the canonical set of managed lines for the interactive rc
-// `# >>> shll >>>` block: literally the single eval line. Any older verbose
-// lines (e.g. `_shll_bin` + `_rk_shims` PATH surgery, or a former
-// `export HOMEBREW_REQUIRE_TAP_TRUST=1`) are dropped when the block is
-// rewritten in place.
+// `# >>> shll >>>` block: the 1-line PATH guard followed immediately by the
+// eval line. Keeping shllPathLine ahead of eval guarantees non-login
+// interactive bash (`exec $SHELL`, `source ~/.bashrc`, desktop terminals),
+// fresh `source ~/.zshrc`, and `--rc-file` installs never hit
+// `shll: command not found`. Any older verbose lines (e.g. `_shll_bin` +
+// `_rk_shims` PATH surgery, or a former `export HOMEBREW_REQUIRE_TAP_TRUST=1`)
+// are dropped when the block is rewritten in place.
 func wantLines(_ blockMatch, shell string) []string {
-	return []string{evalLine(shell)}
+	return []string{shllPathLine, evalLine(shell)}
 }
 
-// buildBlock returns the 1-line managed eval block under `# >>> shll >>>` for
-// the given shell. Used by --print (--rc-file) and as the fresh-install body.
+// buildBlock returns the canonical managed PATH+eval block under `# >>> shll >>>`
+// for the given shell. Used by --print (--rc-file) and as the fresh-install body.
 func buildBlock(shell string) []byte {
 	return buildBlockBody(wantLines(blockMatch{}, shell))
 }
@@ -281,9 +296,10 @@ type blockMatch struct {
 	start, end int
 	// hasEval reports whether the existing block carries an eval line.
 	hasEval bool
-	// exactEval reports whether the existing block's non-empty body consists of
-	// strictly one eval line (no leftover multi-line `_shll_bin` / `_rk_shims`
-	// or stale export lines).
+	// exactEval reports whether the existing block's non-empty body matches the
+	// canonical 2-line `[shllPathLine, eval "$(shll shell-init ...)` shape (no
+	// eval-only block missing shllPathLine, no leftover multi-line `_shll_bin` /
+	// `_rk_shims`, and no stale export lines).
 	exactEval bool
 	// hasPathLine reports whether the existing block's trimmed body matches the
 	// canonical 1-line shllPathLine (used for `# >>> shll path >>>` blocks).
@@ -329,7 +345,7 @@ func findBlockWith(content []byte, open, close string) (m blockMatch, ok, partia
 			m.hasEval = true
 		}
 	}
-	if len(nonEmpty) == 1 && m.hasEval {
+	if len(nonEmpty) == 2 && nonEmpty[0] == shllPathLine && strings.HasPrefix(nonEmpty[1], evalLinePrefix) {
 		m.exactEval = true
 	}
 	if len(nonEmpty) == 1 && nonEmpty[0] == shllPathLine {

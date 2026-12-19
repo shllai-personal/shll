@@ -13,9 +13,10 @@ import (
 // load-bearing (findBlock/uninstall match them literally), so they live in one
 // place here mirroring the source constants.
 var (
-	tNewBlockZsh    = openSentinel + "\neval \"$(shll shell-init zsh)\"\n" + closeSentinel + "\n"
-	tNewBlockBash   = openSentinel + "\neval \"$(shll shell-init bash)\"\n" + closeSentinel + "\n"
-	tPathBlock      = pathOpenSentinel + "\n" + shllPathLine + "\n" + pathCloseSentinel + "\n"
+	tNewBlockZsh      = openSentinel + "\n" + shllPathLine + "\neval \"$(shll shell-init zsh)\"\n" + closeSentinel + "\n"
+	tNewBlockBash     = openSentinel + "\n" + shllPathLine + "\neval \"$(shll shell-init bash)\"\n" + closeSentinel + "\n"
+	tEvalOnlyBlockZsh = openSentinel + "\neval \"$(shll shell-init zsh)\"\n" + closeSentinel + "\n"
+	tPathBlock        = pathOpenSentinel + "\n" + shllPathLine + "\n" + pathCloseSentinel + "\n"
 	tLegacyBlockZsh = "# >>> shll shell-init >>>\neval \"$(shll shell-init zsh)\"\n# <<< shll shell-init <<<\n"
 	// tVerboseBlockZsh mimics the pre-S2 8-line `# >>> shll >>>` block containing
 	// `_shll_bin` + `_rk_shims` PATH surgery ahead of eval.
@@ -815,7 +816,13 @@ func TestFindBlockWith_ExactEvalAndPathLinePredicates(t *testing.T) {
 	canonical := []byte(tNewBlockZsh)
 	m, ok, partial := findBlockWith(canonical, openSentinel, closeSentinel)
 	if !ok || partial || !m.hasEval || !m.exactEval {
-		t.Fatalf("canonical 1-line eval block = (m=%+v, ok=%v, partial=%v), want ok=true, hasEval=true, exactEval=true", m, ok, partial)
+		t.Fatalf("canonical 2-line PATH+eval block = (m=%+v, ok=%v, partial=%v), want ok=true, hasEval=true, exactEval=true", m, ok, partial)
+	}
+
+	evalOnly := []byte(tEvalOnlyBlockZsh)
+	m, ok, partial = findBlockWith(evalOnly, openSentinel, closeSentinel)
+	if !ok || partial || !m.hasEval || m.exactEval {
+		t.Fatalf("eval-only 1-line block (missing shllPathLine) = (m=%+v, ok=%v, partial=%v), want ok=true, hasEval=true, exactEval=false", m, ok, partial)
 	}
 
 	verbose := []byte(tVerboseBlockZsh)
@@ -981,7 +988,7 @@ func TestSplitWiring_BashProfileSelectionAndUninstall(t *testing.T) {
 			t.Fatalf(".bash_profile = %q, want PATH block appended", got)
 		}
 		if got := string(mustRead(t, bashrc)); got != "# bashrc\n"+tNewBlockBash {
-			t.Fatalf(".bashrc = %q, want 1-line eval block", got)
+			t.Fatalf(".bashrc = %q, want 2-line PATH+eval block", got)
 		}
 
 		// Uninstall removes both blocks.
@@ -1019,6 +1026,70 @@ func TestSplitWiring_BashProfileSelectionAndUninstall(t *testing.T) {
 		}
 		if got := string(mustRead(t, bashProfile)); strings.Contains(got, pathOpenSentinel) {
 			t.Fatalf(".bash_profile should not be modified when it sources .profile: %q", got)
+		}
+	})
+
+	t.Run("linux uses .bash_login when present without .bash_profile and does not source .profile", func(t *testing.T) {
+		setOsGoos(t, "linux")
+		dir := t.TempDir()
+		bashrc := filepath.Join(dir, ".bashrc")
+		bashLogin := filepath.Join(dir, ".bash_login")
+		if err := os.WriteFile(bashrc, []byte("# bashrc\n"), 0o644); err != nil {
+			t.Fatalf("write bashrc: %v", err)
+		}
+		if err := os.WriteFile(bashLogin, []byte("export EDITOR=vim\n"), 0o644); err != nil {
+			t.Fatalf("write bash_login: %v", err)
+		}
+		t.Setenv("HOME", dir)
+		t.Setenv("SHELL", "/bin/bash")
+
+		if _, stderr, err := runShellSetupCmd(t, []string{"bash"}); err != nil {
+			t.Fatalf("err = %v, stderr=%q", err, stderr)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".profile")); !os.IsNotExist(err) {
+			t.Fatalf(".profile should not be created when .bash_login exists without sourcing .profile")
+		}
+		if got := string(mustRead(t, bashLogin)); got != "export EDITOR=vim\n"+tPathBlock {
+			t.Fatalf(".bash_login = %q, want PATH block appended", got)
+		}
+		if got := string(mustRead(t, bashrc)); got != "# bashrc\n"+tNewBlockBash {
+			t.Fatalf(".bashrc = %q, want %q", got, "# bashrc\n"+tNewBlockBash)
+		}
+		if _, stderr, err := runShellSetupCmd(t, []string{"--uninstall", "bash"}); err != nil {
+			t.Fatalf("uninstall err = %v, stderr=%q", err, stderr)
+		}
+		if got := string(mustRead(t, bashLogin)); got != "export EDITOR=vim\n" {
+			t.Errorf(".bash_login after uninstall = %q", got)
+		}
+	})
+
+	t.Run("eval-only bash block is flagged outdated even when .profile has PATH block", func(t *testing.T) {
+		setOsGoos(t, "linux")
+		dir := t.TempDir()
+		bashrc := filepath.Join(dir, ".bashrc")
+		profile := filepath.Join(dir, ".profile")
+		oldEvalOnly := openSentinel + "\neval \"$(shll shell-init bash)\"\n" + closeSentinel + "\n"
+		if err := os.WriteFile(bashrc, []byte("# bashrc\n"+oldEvalOnly), 0o644); err != nil {
+			t.Fatalf("write bashrc: %v", err)
+		}
+		if err := os.WriteFile(profile, []byte(tPathBlock), 0o644); err != nil {
+			t.Fatalf("write profile: %v", err)
+		}
+		env := envFunc(map[string]string{"HOME": dir, "SHELL": "/bin/bash"})
+		wBefore := resolveWiringFact(env)
+		if wBefore.wired || !wBefore.outdatedWiring || wBefore.corrupt {
+			t.Fatalf("before upgrade wiringFact = %+v, want wired=false, outdatedWiring=true", wBefore)
+		}
+		var stdout, stderr bytes.Buffer
+		if err := runShellSetupDefault("bash", bashrc, false, &stdout, &stderr); err != nil {
+			t.Fatalf("runShellSetupDefault err = %v, stderr=%q", err, stderr.String())
+		}
+		if got := string(mustRead(t, bashrc)); got != "# bashrc\n"+tNewBlockBash {
+			t.Fatalf(".bashrc after upgrade = %q, want %q", got, "# bashrc\n"+tNewBlockBash)
+		}
+		wAfter := resolveWiringFact(env)
+		if !wAfter.wired || wAfter.outdatedWiring || wAfter.corrupt {
+			t.Fatalf("after upgrade wiringFact = %+v, want wired=true, outdatedWiring=false", wAfter)
 		}
 	})
 

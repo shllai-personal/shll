@@ -236,6 +236,38 @@ else
     cat "$work/calls6" "$work/err6" >&2
 fi
 
+# 7. Fresh bash rc creation: creates .bashrc on Linux, .bash_profile on macOS
+#    (only when neither .bash_login nor .profile exists so an existing .profile
+#    is never shadowed).
+if [ "$os_norm" = darwin ]; then
+    want_bash_rc="$home4/.bash_profile"
+else
+    want_bash_rc="$home4/.bashrc"
+fi
+if [ -f "$want_bash_rc" ]; then
+    pass "fresh bash rc: creates $(basename "$want_bash_rc") when absent"
+else
+    fail "fresh bash rc: expected $want_bash_rc to be created"
+fi
+
+if [ "$os_norm" = darwin ]; then
+    home7="$work/home7"
+    shll_home7="$work/shll7"
+    mkdir -p "$home7"
+    printf 'export KEEP_PROFILE=1\n' >"$home7/.profile"
+    : >"$work/calls7"
+    status=0
+    PATH="$stub_bin" HOME="$home7" SHELL=/bin/bash SHLL_HOME="$shll_home7" \
+        SHLL_RELEASE_BASE_URL="https://example.invalid/releases/latest/download" \
+        MOCK_RELEASE_DIR="$repo" INSTALL_CALL_LOG="$work/calls7" \
+        "$test_sh" "$here/install.sh" >"$work/out7" 2>"$work/err7" || status=$?
+    if [ "$status" -eq 0 ] && [ ! -e "$home7/.bash_profile" ]; then
+        pass "fresh bash rc (macOS): does not create .bash_profile when .profile exists"
+    else
+        fail "fresh bash rc (macOS): .bash_profile must not shadow existing .profile (status=$status)"
+    fi
+fi
+
 if [ "$fails" -ne 0 ]; then
     exit 1
 fi

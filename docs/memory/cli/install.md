@@ -35,7 +35,10 @@ curl -fsSL https://shll.ai/install | sh -s -- --no-agent-setup
 
 ## Post-install auto-run (`runPostInstallSetup`)
 
-1. **Shell wiring**: gated on `resolveWiringFact(env)` (`shellResolved && !corrupt && !wired`). Unless `--no-shell-setup` is passed, invokes `runShellSetupDefault` in-process and queues an `exec $SHELL` reminder on success; failures warn and fall back to the `shll setup shell` nudge without failing `shll install`.
+1. **Shell wiring**: inspects `resolveWiringFact(env)`. Unless `--no-shell-setup` is passed:
+   - Unresolved `$SHELL` (`!shellResolved`): emits a stderr warning and queues both an `export PATH=...` hint and the `shll setup shell` nudge (never silent).
+   - Corrupt sentinel block (`corrupt`): emits a stderr warning naming the file and queues the `shll setup shell` nudge (never silent).
+   - Unwired or outdated (`!wired`): invokes `runShellSetupDefault` in-process and queues an `exec $SHELL` reminder on success; failures warn and fall back to the `shll setup shell` nudge without failing `shll install`.
 2. **Agent wiring**: unless `--no-agent-setup` is passed, invokes `runAgentSetup(ctx, env, stdout, stderr, false, false, true)` in-process (places `shll-toolkit` skills and delegates `hexokit agent teardown --yes` + `hexokit agent setup --yes`). Placement failures warn and fall back to the `shll setup agent` nudge without failing `shll install`.
 
 ## Design Decisions
