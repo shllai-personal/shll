@@ -18,7 +18,7 @@ var (
 	tEvalOnlyBlockZsh = openSentinel + "\neval \"$(shll shell-init zsh)\"\n" + closeSentinel + "\n"
 	tPathBlock        = openSentinel + "\n" + shllEnvSourceLine + "\n" + closeSentinel + "\n"
 	tLegacyPathBlock  = pathOpenSentinel + "\n" + shllPathLine + "\n" + pathCloseSentinel + "\n"
-	tLegacyBlockZsh = "# >>> shll shell-init >>>\neval \"$(shll shell-init zsh)\"\n# <<< shll shell-init <<<\n"
+	tLegacyBlockZsh   = "# >>> shll shell-init >>>\neval \"$(shll shell-init zsh)\"\n# <<< shll shell-init <<<\n"
 	// tVerboseBlockZsh mimics the pre-S2 8-line `# >>> shll >>>` block containing
 	// `_shll_bin` + `_rk_shims` PATH surgery ahead of eval.
 	tVerboseBlockZsh = "# >>> shll >>>\n" +
